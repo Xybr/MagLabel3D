@@ -28,6 +28,10 @@ npm run dist:mac     # macOS .dmg (arm64 + x64), run on a Mac
 npm run dist:linux   # AppImage + .deb, run on Linux (or use CI)
 ```
 
+`dist/` is build output and isn't in git, so it only exists on a machine that has run a
+`dist` command. On macOS, `npm start` renames the dev Electron.app in `node_modules` so the
+menu bar shows "MagLabel 3D" instead of "Electron".
+
 ## Builds for all three platforms
 
 `.github/workflows/build.yml` builds Windows, macOS and Linux on GitHub Actions — run it from the

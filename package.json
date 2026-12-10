@@ -11,7 +11,7 @@
     "vendor": "node scripts/vendor.mjs",
     "css": "tailwindcss -c tailwind.config.js -i src/tailwind.css -o app/vendor/tailwind.css --minify",
     "prepare-app": "npm run vendor && npm run css",
-    "start": "npm run prepare-app && electron .",
+    "start": "npm run prepare-app && node scripts/mac-dev-name.cjs && electron .",
     "dist": "npm run prepare-app && electron-builder --publish never",
     "dist:win": "npm run prepare-app && electron-builder --win --publish never",
     "dist:mac": "npm run prepare-app && electron-builder --mac --publish never",
