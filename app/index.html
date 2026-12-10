@@ -1,0 +1,2930 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MagLabel 3D — Parametric Magnet Label Generator</title>
+
+  <!-- Desktop build: everything is loaded from the app bundle, nothing from the network -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' data: blob:; worker-src 'self' blob:" />
+
+  <!-- Tailwind CSS (pre-built from tailwind.config.js by `npm run css`) -->
+  <link href="vendor/tailwind.css" rel="stylesheet" />
+
+  <!-- UI fonts (Inter, JetBrains Mono) -->
+  <link href="vendor/ui-fonts.css" rel="stylesheet" />
+
+  <!-- OpenType.js, ClipperLib (2D Polygon Boolean Union / PolyTree) & JSZip -->
+  <script src="vendor/opentype.min.js"></script>
+  <script>
+    // Shim CommonJS `module` & `exports` for js-clipper's browser global attachment
+    window.exports = window.exports || {};
+    window.module = window.module || { exports: window.exports };
+  </script>
+  <script src="vendor/clipper.js"></script>
+  <script>
+    window.ClipperLib = window.ClipperLib || (window.module && window.module.exports);
+    // Remove the CommonJS shim again; otherwise UMD bundles loaded afterwards (JSZip)
+    // attach to module.exports instead of creating their browser global.
+    try { delete window.module; delete window.exports; } catch (e) { window.module = undefined; window.exports = undefined; }
+  </script>
+  <script src="vendor/jszip.min.js"></script>
+
+  <!-- Import Map for Three.js & Manifold (robust, always-watertight mesh booleans) -->
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three/three.module.js",
+        "three/addons/": "./vendor/three/addons/",
+        "manifold-3d": "./vendor/manifold/manifold.js"
+      }
+    }
+  </script>
+
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #0b0e14;
+      color: #e2e8f0;
+      font-family: 'Inter', system-ui, sans-serif;
+    }
+
+    /* Custom Scrollbar for Parametric Sidebar */
+    .cad-scroll::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    .cad-scroll::-webkit-scrollbar-track {
+      background: #0f141d;
+    }
+    .cad-scroll::-webkit-scrollbar-thumb {
+      background: #28354b;
+      border-radius: 9999px;
+    }
+    .cad-scroll::-webkit-scrollbar-thumb:hover {
+      background: #3b4e6e;
+    }
+
+    /* Custom Range Slider */
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 5px;
+      background: #232e42;
+      border-radius: 999px;
+      outline: none;
+      cursor: pointer;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #10b981;
+      border: 2px solid #0b0e14;
+      box-shadow: 0 0 0 1px rgba(16, 185, 129, 0.4);
+      cursor: pointer;
+      transition: transform 0.12s ease, background-color 0.12s ease;
+    }
+    input[type="range"]::-webkit-slider-thumb:hover {
+      transform: scale(1.15);
+      background: #34d399;
+    }
+    input[type="range"]::-moz-range-thumb {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #10b981;
+      border: 2px solid #0b0e14;
+      cursor: pointer;
+    }
+
+    /* Color Input Reset */
+    input[type="color"] {
+      -webkit-appearance: none;
+      border: none;
+      padding: 0;
+      background: none;
+    }
+    input[type="color"]::-webkit-color-swatch-wrapper {
+      padding: 0;
+    }
+    input[type="color"]::-webkit-color-swatch {
+      border: 1px solid rgba(255,255,255,0.2);
+      border-radius: 6px;
+    }
+
+    /* Subtle pulse for status dot */
+    @keyframes pulseDot {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.4; }
+    }
+    .animate-pulse-dot {
+      animation: pulseDot 1.6s infinite ease-in-out;
+    }
+  </style>
+</head>
+<body class="flex flex-col md:flex-row h-screen w-screen overflow-hidden select-none">
+
+  <!-- MOBILE HEADER BAR -->
+  <header class="md:hidden flex items-center justify-between px-4 py-2.5 bg-cad-panel border-b border-cad-border z-30">
+    <div class="flex items-center gap-2">
+      <div class="w-7 h-7 rounded-lg bg-emerald-500/15 border border-emerald-500/40 flex items-center justify-center text-emerald-400">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/>
+          <polyline points="3.27 6.96 12 12.01 20.73 6.96"/>
+          <line x1="12" y1="22.08" x2="12" y2="12"/>
+        </svg>
+      </div>
+      <div>
+        <span class="font-semibold text-sm tracking-tight text-white">MagLabel <span class="text-emerald-400">3D</span></span>
+      </div>
+    </div>
+    <button id="mobileSidebarToggle" type="button" aria-controls="sidebar" class="px-3 py-1.5 rounded-lg bg-cad-card border border-cad-border text-xs font-medium text-slate-200 hover:bg-cad-hover">
+      Parameters
+    </button>
+  </header>
+
+  <!-- LEFT PARAMETRIC SIDEBAR -->
+  <aside id="sidebar" class="md:translate-x-0 fixed md:static inset-0 top-[49px] md:top-0 z-20 w-full md:w-[390px] lg:w-[410px] flex-shrink-0 bg-cad-panel border-r border-cad-border flex flex-col h-[calc(100vh-49px)] md:h-screen transition-transform duration-200 ease-out">
+    
+    <!-- Desktop App Brand Header -->
+    <div class="hidden md:flex items-center justify-between px-4 py-3 border-b border-cad-border bg-[#0e131c]">
+      <div class="flex items-center gap-2.5">
+        <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-emerald-500/20 to-teal-500/10 border border-emerald-500/40 flex items-center justify-center text-emerald-400 shadow-inner">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/>
+            <polyline points="3.27 6.96 12 12.01 20.73 6.96"/>
+            <line x1="12" y1="22.08" x2="12" y2="12"/>
+          </svg>
+        </div>
+        <div>
+          <div class="flex items-center gap-1.5">
+            <h1 class="font-bold text-sm tracking-tight text-white">MagLabel <span class="text-emerald-400">3D</span></h1>
+            <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/25">CAD v2.4</span>
+          </div>
+          <p class="text-[11px] text-slate-400">Parametric Embedded-Magnet Label Studio</p>
+        </div>
+      </div>
+
+      <button id="resetParamsBtn" type="button" title="Reset to Defaults" aria-label="Reset to defaults" class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-cad-card border border-transparent hover:border-cad-border transition">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
+          <path d="M3 3v5h5"/>
+        </svg>
+      </button>
+    </div>
+
+    <!-- Scrollable Parameter Sections -->
+    <div class="flex-1 overflow-y-auto cad-scroll p-3.5 space-y-3">
+
+      <!-- SECTION 1: TYPOGRAPHY & TEXT -->
+      <details open class="group bg-cad-card border border-cad-border rounded-xl overflow-hidden">
+        <summary class="flex items-center justify-between px-3.5 py-2.5 cursor-pointer bg-[#192130] hover:bg-[#1e2738] transition list-none">
+          <div class="flex items-center gap-2">
+            <span class="w-5 h-5 rounded-md bg-emerald-500/15 text-emerald-400 text-[11px] font-mono font-bold flex items-center justify-center">1</span>
+            <span class="text-xs font-semibold uppercase tracking-wider text-slate-200">Typography & Text</span>
+          </div>
+          <svg class="w-4 h-4 text-slate-400 transition-transform group-open:rotate-180" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
+        </summary>
+
+        <div class="p-3.5 space-y-3.5 text-xs">
+          <!-- Label Text Input -->
+          <div>
+            <div class="flex items-center justify-between mb-1">
+              <label for="labelText" class="text-slate-300 font-medium">Label Text</label>
+              <span class="text-[10px] font-mono text-slate-400">Multi-line supported</span>
+            </div>
+            <textarea id="labelText" rows="1" class="select-text w-full px-3 py-2 rounded-lg bg-[#0d121a] border border-cad-border text-white font-medium text-sm focus:outline-none focus:border-emerald-500 transition resize-none" placeholder="M3 × 12mm">M3 × 12mm</textarea>
+          </div>
+
+          <!-- Google Font Selector + Upload -->
+          <div>
+            <div class="flex items-center justify-between mb-1">
+              <label for="fontSelect" class="text-slate-300 font-medium">Google Font</label>
+              <span id="fontStatusBadge" class="text-[10px] font-mono text-emerald-400 flex items-center gap-1">
+                <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span> Ready
+              </span>
+            </div>
+            <div class="flex gap-1.5">
+              <select id="fontSelect" class="flex-1 px-2.5 py-2 rounded-lg bg-[#0d121a] border border-cad-border text-slate-100 text-xs focus:outline-none focus:border-emerald-500">
+                <!-- Populated by JS -->
+              </select>
+              <label title="Upload Custom .TTF or .OTF Font" class="px-2.5 py-2 rounded-lg bg-[#0d121a] border border-cad-border hover:border-emerald-500/60 text-slate-300 hover:text-white cursor-pointer flex items-center gap-1 transition">
+                <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                <span class="text-[11px]">.TTF</span>
+                <input id="customFontInput" type="file" accept=".ttf,.otf,.woff" class="hidden" />
+              </label>
+            </div>
+          </div>
+
+          <!-- Text Mode Toggle: Raised STL vs Flush Multi-Color 3MF -->
+          <div>
+            <label class="block text-slate-300 font-medium mb-1.5">Text Geometry Mode</label>
+            <div class="grid grid-cols-2 gap-1.5 p-1 rounded-lg bg-[#0d121a] border border-cad-border">
+              <button type="button" data-text-mode="raised" class="text-mode-btn py-1.5 px-2 rounded-md text-[11px] font-medium transition bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+                Raised (Layer Swap)
+              </button>
+              <button type="button" data-text-mode="flush" class="text-mode-btn py-1.5 px-2 rounded-md text-[11px] font-medium transition text-slate-400 hover:text-slate-200 border border-transparent">
+                Flush Inlay (3MF)
+              </button>
+            </div>
+            <p id="textModeHint" class="mt-1.5 text-[11px] text-slate-400 leading-relaxed">
+              Text extrudes above the base plate—ideal for single-extruder filament swaps or raised multi-color 3MF.
+            </p>
+          </div>
+
+          <!-- Font Size & Letter Spacing -->
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <div class="flex justify-between mb-1">
+                <span class="text-slate-300">Font Size</span>
+                <span id="fontSizeVal" class="font-mono text-emerald-400">12.0 mm</span>
+              </div>
+              <input id="fontSize" type="range" min="5" max="36" step="0.5" value="12" />
+            </div>
+            <div>
+              <div class="flex justify-between mb-1">
+                <span class="text-slate-300">Tracking</span>
+                <span id="letterSpacingVal" class="font-mono text-emerald-400">0.4 mm</span>
+              </div>
+              <input id="letterSpacing" type="range" min="-1.0" max="5.0" step="0.1" value="0.4" />
+            </div>
+          </div>
+
+          <!-- Italic Slant (geometric skew, applied before the magnet pockets are cut) -->
+          <div>
+            <div class="flex justify-between mb-1">
+              <label for="italicSlant" class="text-slate-300" title="Leans the letters to the right by shearing the 3D model">Italic Slant</label>
+              <span id="italicSlantVal" class="font-mono text-emerald-400">Off</span>
+            </div>
+            <input id="italicSlant" type="range" min="0" max="25" step="1" value="0" />
+            <label class="mt-2 flex items-center gap-2 text-[11px] text-slate-400 cursor-pointer select-none">
+              <input id="slantPlate" type="checkbox" checked class="accent-emerald-500" />
+              Slant base plate &amp; rim too (parallelogram label)
+            </label>
+          </div>
+
+          <!-- Text Height / Inlay Depth -->
+          <div>
+            <div class="flex justify-between mb-1">
+              <span id="textHeightLabel" class="text-slate-300">Raised Text Height</span>
+              <span id="textHeightVal" class="font-mono text-emerald-400">1.2 mm</span>
+            </div>
+            <input id="textHeight" type="range" min="0.4" max="4.0" step="0.2" value="1.2" />
+          </div>
+        </div>
+      </details>
+
+      <!-- SECTION 2: BASE PLATE -->
+      <details open class="group bg-cad-card border border-cad-border rounded-xl overflow-hidden">
+        <summary class="flex items-center justify-between px-3.5 py-2.5 cursor-pointer bg-[#192130] hover:bg-[#1e2738] transition list-none">
+          <div class="flex items-center gap-2">
+            <span class="w-5 h-5 rounded-md bg-blue-500/15 text-blue-400 text-[11px] font-mono font-bold flex items-center justify-center">2</span>
+            <span class="text-xs font-semibold uppercase tracking-wider text-slate-200">Base Plate</span>
+          </div>
+          <svg class="w-4 h-4 text-slate-400 transition-transform group-open:rotate-180" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
+        </summary>
+
+        <div class="p-3.5 space-y-3.5 text-xs">
+          <!-- Padding X & Y -->
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <div class="flex justify-between mb-1">
+                <span class="text-slate-300">Padding X</span>
+                <span id="padXVal" class="font-mono text-blue-400">6.0 mm</span>
+              </div>
+              <input id="padX" type="range" min="1.5" max="25" step="0.5" value="6.0" />
+            </div>
+            <div>
+              <div class="flex justify-between mb-1">
+                <span class="text-slate-300">Padding Y</span>
+                <span id="padYVal" class="font-mono text-blue-400">4.5 mm</span>
+              </div>
+              <input id="padY" type="range" min="1.5" max="20" step="0.5" value="4.5" />
+            </div>
+          </div>
+
+          <!-- Corner Radius & Base Thickness -->
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <div class="flex justify-between mb-1">
+                <span class="text-slate-300">Corner Radius</span>
+                <span id="cornerRadiusVal" class="font-mono text-blue-400">3.0 mm</span>
+              </div>
+              <input id="cornerRadius" type="range" min="0" max="15" step="0.5" value="3.0" />
+            </div>
+            <div>
+              <div class="flex justify-between mb-1">
+                <span class="text-slate-300">Base Thickness</span>
+                <span id="baseThicknessVal" class="font-mono text-blue-400">3.2 mm</span>
+              </div>
+              <input id="baseThickness" type="range" min="1.6" max="8.0" step="0.2" value="3.2" />
+            </div>
+          </div>
+
+          <!-- Optional Decorative Rim / Border -->
+          <div class="flex items-center justify-between pt-1 border-t border-cad-border/60">
+            <div>
+              <span class="text-slate-200 font-medium">Raised Perimeter Rim</span>
+              <p class="text-[10px] text-slate-400">Adds matching outer border frame</p>
+            </div>
+            <label class="relative inline-flex items-center cursor-pointer">
+              <input id="enableRim" type="checkbox" class="sr-only peer" aria-label="Raised perimeter rim" />
+              <div class="w-9 h-5 bg-[#0d121a] border border-cad-border peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-slate-400 peer-checked:after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-blue-500"></div>
+            </label>
+          </div>
+        </div>
+      </details>
+
+      <!-- SECTION 3: EMBEDDED MAGNET CAVITIES -->
+      <details open class="group bg-cad-card border border-cad-border rounded-xl overflow-hidden">
+        <summary class="flex items-center justify-between px-3.5 py-2.5 cursor-pointer bg-[#192130] hover:bg-[#1e2738] transition list-none">
+          <div class="flex items-center gap-2">
+            <span class="w-5 h-5 rounded-md bg-amber-500/15 text-amber-400 text-[11px] font-mono font-bold flex items-center justify-center">3</span>
+            <span class="text-xs font-semibold uppercase tracking-wider text-slate-200">Embedded Magnets</span>
+          </div>
+          <svg class="w-4 h-4 text-slate-400 transition-transform group-open:rotate-180" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
+        </summary>
+
+        <div class="p-3.5 space-y-3.5 text-xs">
+          <!-- Enable Magnets Switch -->
+          <div class="flex items-center justify-between">
+            <div>
+              <span class="text-slate-200 font-medium">Magnet Pockets</span>
+              <p id="magnetModeSubtitle" class="text-[10px] text-slate-400">Fully enclosed cavities bridged mid-print</p>
+            </div>
+            <label class="relative inline-flex items-center cursor-pointer">
+              <input id="enableMagnets" type="checkbox" checked class="sr-only peer" aria-label="Magnet pockets" />
+              <div class="w-9 h-5 bg-[#0d121a] border border-cad-border peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-slate-400 peer-checked:after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-amber-500"></div>
+            </label>
+          </div>
+
+          <div id="magnetControlsBody" class="space-y-3.5">
+            <!-- Magnet Mounting Selector: Embedded (pause mid-print) vs Inserted (open rear pockets) -->
+            <div>
+              <label id="magMountLabel" class="block text-slate-300 font-medium mb-1.5">Magnet Mounting</label>
+              <div role="group" aria-labelledby="magMountLabel" class="grid grid-cols-2 gap-1.5 p-1 rounded-lg bg-[#0d121a] border border-cad-border">
+                <button type="button" data-mag-mount="embedded" aria-pressed="true" class="mag-mount-btn py-1.5 px-2 rounded-md text-[11px] font-medium transition bg-amber-500/20 text-amber-300 border border-amber-500/40">
+                  Embedded (Pause)
+                </button>
+                <button type="button" data-mag-mount="inserted" aria-pressed="false" class="mag-mount-btn py-1.5 px-2 rounded-md text-[11px] font-medium transition text-slate-400 hover:text-slate-200 border border-transparent">
+                  Inserted from Back
+                </button>
+              </div>
+              <p id="magMountHint" class="mt-1.5 text-[11px] text-slate-400 leading-relaxed" aria-live="polite">
+                Magnets are sealed inside the plate: the print pauses so you can drop them in before the roof is bridged.
+              </p>
+            </div>
+
+            <!-- Retention for rear-inserted magnets: press fit (tight) vs glued (clearance for adhesive) -->
+            <div id="magRetentionGroup" class="hidden">
+              <label id="magRetentionLabel" class="block text-slate-300 font-medium mb-1.5">Magnet Retention</label>
+              <div role="group" aria-labelledby="magRetentionLabel" class="grid grid-cols-2 gap-1.5 p-1 rounded-lg bg-[#0d121a] border border-cad-border">
+                <button type="button" data-mag-retention="press" aria-pressed="true" class="mag-retention-btn py-1.5 px-2 rounded-md text-[11px] font-medium transition bg-amber-500/20 text-amber-300 border border-amber-500/40">
+                  Press Fit
+                </button>
+                <button type="button" data-mag-retention="glued" aria-pressed="false" class="mag-retention-btn py-1.5 px-2 rounded-md text-[11px] font-medium transition text-slate-400 hover:text-slate-200 border border-transparent">
+                  Glued
+                </button>
+              </div>
+              <p id="magRetentionHint" class="mt-1.5 text-[11px] text-slate-400 leading-relaxed"></p>
+            </div>
+
+            <!-- Magnet Shape Selector -->
+            <div>
+              <label class="block text-slate-300 font-medium mb-1.5">Magnet Profile</label>
+              <div class="grid grid-cols-2 gap-1.5 p-1 rounded-lg bg-[#0d121a] border border-cad-border">
+                <button type="button" data-mag-shape="cylinder" class="mag-shape-btn py-1.5 px-2 rounded-md text-[11px] font-medium transition bg-amber-500/20 text-amber-300 border border-amber-500/40 flex items-center justify-center gap-1.5">
+                  <span class="w-2.5 h-2.5 rounded-full border border-current"></span> Cylinder Disc
+                </button>
+                <button type="button" data-mag-shape="rectangle" class="mag-shape-btn py-1.5 px-2 rounded-md text-[11px] font-medium transition text-slate-400 hover:text-slate-200 border border-transparent flex items-center justify-center gap-1.5">
+                  <span class="w-3 h-2 rounded-[2px] border border-current"></span> Rectangle Bar
+                </button>
+              </div>
+            </div>
+
+            <!-- Cylinder Dimensions -->
+            <div id="cylinderDims" class="grid grid-cols-2 gap-3">
+              <div>
+                <div class="flex justify-between mb-1">
+                  <span class="text-slate-300">Diameter</span>
+                  <span id="magDiamVal" class="font-mono text-amber-400">8.0 mm</span>
+                </div>
+                <input id="magDiam" type="range" min="3" max="20" step="0.5" value="8.0" />
+              </div>
+              <div>
+                <div class="flex justify-between mb-1">
+                  <span class="text-slate-300">Thickness</span>
+                  <span id="magThickCylVal" class="font-mono text-amber-400">2.0 mm</span>
+                </div>
+                <input id="magThickCyl" type="range" min="1.0" max="5.0" step="0.2" value="2.0" />
+              </div>
+            </div>
+
+            <!-- Rectangle Dimensions -->
+            <div id="rectDims" class="hidden space-y-3">
+              <div class="grid grid-cols-2 gap-3">
+                <div>
+                  <div class="flex justify-between mb-1">
+                    <span class="text-slate-300">Length (X)</span>
+                    <span id="magLenVal" class="font-mono text-amber-400">12.0 mm</span>
+                  </div>
+                  <input id="magLen" type="range" min="4" max="30" step="0.5" value="12.0" />
+                </div>
+                <div>
+                  <div class="flex justify-between mb-1">
+                    <span class="text-slate-300">Width (Y)</span>
+                    <span id="magWidVal" class="font-mono text-amber-400">6.0 mm</span>
+                  </div>
+                  <input id="magWid" type="range" min="3" max="18" step="0.5" value="6.0" />
+                </div>
+              </div>
+              <div>
+                <div class="flex justify-between mb-1">
+                  <span class="text-slate-300">Thickness (Z)</span>
+                  <span id="magThickRectVal" class="font-mono text-amber-400">2.0 mm</span>
+                </div>
+                <input id="magThickRect" type="range" min="1.0" max="5.0" step="0.2" value="2.0" />
+              </div>
+            </div>
+
+            <!-- Print Fit Tolerance & Bottom Wall -->
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <div class="flex justify-between mb-1">
+                  <span class="text-slate-300" title="Extra radial/XY & Z clearance for drop-in fit">Fit Tolerance</span>
+                  <span id="magTolVal" class="font-mono text-amber-400">+0.25 mm</span>
+                </div>
+                <input id="magTol" type="range" min="0.05" max="0.8" step="0.05" value="0.25" />
+              </div>
+              <div id="magFloorGroup" title="Only used for embedded magnets">
+                <div class="flex justify-between mb-1">
+                  <span class="text-slate-300" title="Floor layers beneath magnet">Bottom Floor</span>
+                  <span id="magFloorVal" class="font-mono text-amber-400">0.6 mm</span>
+                </div>
+                <input id="magFloor" type="range" min="0.2" max="2.0" step="0.2" value="0.6" />
+              </div>
+            </div>
+
+            <!-- Auto Count by Width vs Manual Count -->
+            <div class="p-2.5 rounded-lg bg-[#0d121a] border border-cad-border space-y-2.5">
+              <div class="flex items-center justify-between">
+                <span class="text-slate-200 font-medium">Auto-Scale Count by Width</span>
+                <label class="relative inline-flex items-center cursor-pointer">
+                  <input id="autoMagCount" type="checkbox" checked class="sr-only peer" aria-label="Auto-scale magnet count by width" />
+                  <div class="w-8 h-4 bg-cad-card border border-cad-border rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-slate-400 peer-checked:after:bg-white after:rounded-full after:h-3 after:w-3 after:transition-all peer-checked:bg-amber-500"></div>
+                </label>
+              </div>
+
+              <div>
+                <div class="flex justify-between mb-1">
+                  <span class="text-slate-300">Magnet Count</span>
+                  <span id="magCountDisplay" class="font-mono text-amber-400 font-semibold">Auto (2)</span>
+                </div>
+                <input id="magCountSlider" type="range" min="1" max="6" step="1" value="2" disabled class="opacity-40" aria-label="Magnet count" />
+              </div>
+            </div>
+
+          </div>
+
+          <!-- Wall Thickness Warning Banner (outside the magnet body so it stays visible when magnets are off) -->
+          <div id="thicknessWarning" class="hidden p-2 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-300 text-[11px] leading-snug">
+            Base thickness auto-clamped to keep a solid roof above the magnets / floor below the inlay.
+          </div>
+        </div>
+      </details>
+
+      <!-- SECTION 4: TWO-COLOR APPEARANCE & INSPECTION -->
+      <details open class="group bg-cad-card border border-cad-border rounded-xl overflow-hidden">
+        <summary class="flex items-center justify-between px-3.5 py-2.5 cursor-pointer bg-[#192130] hover:bg-[#1e2738] transition list-none">
+          <div class="flex items-center gap-2">
+            <span class="w-5 h-5 rounded-md bg-purple-500/15 text-purple-400 text-[11px] font-mono font-bold flex items-center justify-center">4</span>
+            <span class="text-xs font-semibold uppercase tracking-wider text-slate-200">Filaments & Inspection</span>
+          </div>
+          <svg class="w-4 h-4 text-slate-400 transition-transform group-open:rotate-180" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
+        </summary>
+
+        <div class="p-3.5 space-y-3.5 text-xs">
+          <!-- Two-Color Pickers -->
+          <div class="grid grid-cols-2 gap-3">
+            <div class="p-2 rounded-lg bg-[#0d121a] border border-cad-border">
+              <div class="flex items-center justify-between mb-1.5">
+                <span class="text-slate-300 font-medium">Base Filament</span>
+                <input id="baseColorPicker" type="color" value="#1e242b" class="w-6 h-5 cursor-pointer" />
+              </div>
+              <div id="baseSwatches" class="flex flex-wrap gap-1.5"></div>
+            </div>
+
+            <div class="p-2 rounded-lg bg-[#0d121a] border border-cad-border">
+              <div class="flex items-center justify-between mb-1.5">
+                <span class="text-slate-300 font-medium">Text Filament</span>
+                <input id="textColorPicker" type="color" value="#10b981" class="w-6 h-5 cursor-pointer" aria-label="Text filament colour" />
+              </div>
+              <div id="textSwatches" class="flex flex-wrap gap-1.5"></div>
+              <p id="textColorLinkedNote" class="hidden mt-1.5 text-[10px] text-purple-300">Matches Base while Accent Face is on</p>
+            </div>
+          </div>
+
+          <!-- Accent Face Layer: top layers of the plate (printed right before the text) in a third colour -->
+          <div class="p-2.5 rounded-lg bg-[#0d121a] border border-cad-border space-y-2.5">
+            <div class="flex items-center justify-between">
+              <div>
+                <span class="text-slate-200 font-medium">Accent Face Layer</span>
+                <p class="text-[10px] text-slate-400">Top surface under the text in its own colour; sides stay plate-coloured</p>
+              </div>
+              <label class="relative inline-flex items-center cursor-pointer">
+                <input id="enableFaceLayer" type="checkbox" class="sr-only peer" aria-label="Accent face layer" />
+                <div class="w-9 h-5 bg-cad-card border border-cad-border rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-slate-400 peer-checked:after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-purple-500"></div>
+              </label>
+            </div>
+            <div id="faceLayerBody" class="space-y-2.5 hidden">
+              <div>
+                <div class="flex justify-between mb-1">
+                  <label for="faceThickness" class="text-slate-300">Face Thickness</label>
+                  <span id="faceThicknessVal" class="font-mono text-purple-400">0.6 mm</span>
+                </div>
+                <input id="faceThickness" type="range" min="0.2" max="2.0" step="0.2" value="0.6" />
+              </div>
+              <div>
+                <div class="flex justify-between mb-1">
+                  <label for="faceBorder" class="text-slate-300" title="Width of plate-coloured wall around the face so the accent colour never shows on the sides">Edge Border</label>
+                  <span id="faceBorderVal" class="font-mono text-purple-400">1.2 mm</span>
+                </div>
+                <input id="faceBorder" type="range" min="0.8" max="4.0" step="0.2" value="1.2" />
+              </div>
+              <div>
+                <div class="flex items-center justify-between mb-1.5">
+                  <span class="text-slate-300 font-medium">Face Filament</span>
+                  <input id="faceColorPicker" type="color" value="#f8fafc" class="w-6 h-5 cursor-pointer" aria-label="Face filament colour" />
+                </div>
+                <div id="faceSwatches" class="flex flex-wrap gap-1.5"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- X-Ray & Ghost Magnets Toggle -->
+          <div class="grid grid-cols-2 gap-2">
+            <button id="toggleXrayBtn" type="button" class="py-2 px-2.5 rounded-lg bg-[#0d121a] border border-cad-border hover:border-purple-500/50 text-slate-300 font-medium flex items-center justify-center gap-1.5 transition">
+              <svg class="w-3.5 h-3.5 text-purple-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+              <span>X-Ray Magnets</span>
+            </button>
+
+            <button id="toggleWireframeBtn" type="button" class="py-2 px-2.5 rounded-lg bg-[#0d121a] border border-cad-border hover:border-purple-500/50 text-slate-300 font-medium flex items-center justify-center gap-1.5 transition">
+              <svg class="w-3.5 h-3.5 text-purple-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18M15 3v18"/></svg>
+              <span>Wireframe</span>
+            </button>
+          </div>
+
+          <!-- Z-Axis Cross-Section Slice Slider -->
+          <div>
+            <div class="flex justify-between mb-1">
+              <span class="text-slate-300">Z-Slice Cross-Section</span>
+              <span id="sliceZVal" class="font-mono text-purple-400">100% (Full)</span>
+            </div>
+            <input id="sliceZ" type="range" min="10" max="100" step="1" value="100" />
+          </div>
+        </div>
+      </details>
+
+    </div>
+
+    <!-- FIXED FOOTER: PRINT PREP & EXPORT ACTIONS -->
+    <div class="p-3.5 bg-[#0e131c] border-t border-cad-border space-y-2.5">
+      <!-- Slicer Pause Layer Guide -->
+      <div class="p-2.5 rounded-lg bg-cad-card border border-cad-border text-[11px] space-y-1">
+        <div class="flex items-center justify-between text-slate-300 font-medium">
+          <span>Slicer Pauses (0.2 mm layers)</span>
+          <span id="totalDimsBadge" class="font-mono text-emerald-400">54.0 × 21.0 × 4.4 mm</span>
+        </div>
+        <div role="group" aria-label="Colour changes" class="grid grid-cols-2 gap-1 p-0.5 rounded-md bg-[#0d121a] border border-cad-border">
+          <button type="button" data-color-mode="auto" aria-pressed="true" class="color-mode-btn py-1 px-1.5 rounded text-[10px] font-medium transition bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">AMS / Multi-material</button>
+          <button type="button" data-color-mode="manual" aria-pressed="false" class="color-mode-btn py-1 px-1.5 rounded text-[10px] font-medium transition text-slate-400 hover:text-slate-200 border border-transparent">Manual Swaps</button>
+        </div>
+        <div id="pauseGuideList" class="font-mono text-[10px] text-slate-400 space-y-0.5 pt-0.5">
+          <!-- Populated dynamically -->
+        </div>
+      </div>
+
+      <!-- Primary Export Buttons -->
+      <div class="grid grid-cols-2 gap-2">
+        <button id="export3mfBtn" type="button" class="py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:scale-[0.99] text-white font-semibold text-xs shadow-lg shadow-emerald-950/50 flex items-center justify-center gap-1.5 transition cursor-pointer">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          <span>Multi-Color .3MF</span>
+        </button>
+
+        <button id="exportStlBtn" type="button" class="py-2.5 px-3 rounded-xl bg-cad-card hover:bg-cad-hover active:scale-[0.99] border border-cad-border hover:border-slate-500 text-slate-100 font-semibold text-xs flex items-center justify-center gap-1.5 transition cursor-pointer">
+          <svg class="w-4 h-4 text-blue-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          <span>Single .STL</span>
+        </button>
+      </div>
+
+      <!-- Secondary Individual Part Exports -->
+      <div class="flex items-center justify-between text-[11px] text-slate-400 px-0.5">
+        <span>Split parts:</span>
+        <div class="flex items-center gap-3">
+          <button id="exportBaseStlBtn" type="button" class="hover:text-emerald-400 underline decoration-slate-600 underline-offset-2 transition">base_plate.stl</button>
+          <button id="exportFaceStlBtn" type="button" class="hidden hover:text-emerald-400 underline decoration-slate-600 underline-offset-2 transition">face_layer.stl</button>
+          <button id="exportTextStlBtn" type="button" class="hover:text-emerald-400 underline decoration-slate-600 underline-offset-2 transition">letters.stl</button>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- RIGHT 3D CAD VIEWPORT -->
+  <main class="relative flex-1 h-full bg-[#090c11] overflow-hidden">
+    <!-- Three.js Canvas Container -->
+    <div id="viewportContainer" class="w-full h-full"></div>
+
+    <!-- Top Floating HUD: Camera Presets & Geometry Stats -->
+    <div class="absolute top-3.5 left-3.5 right-3.5 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+      <!-- Camera View Buttons -->
+      <div class="flex items-center gap-1 p-1 rounded-xl bg-cad-panel/90 backdrop-blur-md border border-cad-border shadow-xl pointer-events-auto">
+        <button type="button" data-cam="3d" class="cam-btn px-2.5 py-1 rounded-lg text-[11px] font-medium text-slate-200 hover:bg-cad-card transition">3D</button>
+        <button type="button" data-cam="top" class="cam-btn px-2.5 py-1 rounded-lg text-[11px] font-medium text-slate-300 hover:bg-cad-card transition">Top</button>
+        <button type="button" data-cam="front" class="cam-btn px-2.5 py-1 rounded-lg text-[11px] font-medium text-slate-300 hover:bg-cad-card transition">Front</button>
+        <button type="button" data-cam="bottom" class="cam-btn px-2.5 py-1 rounded-lg text-[11px] font-medium text-slate-300 hover:bg-cad-card transition">Bottom</button>
+        <span class="w-px h-4 bg-cad-border mx-0.5" aria-hidden="true"></span>
+        <!-- Projection: Perspective vs Isometric (orthographic) -->
+        <div role="group" aria-label="Projection" class="flex items-center gap-0.5">
+          <button type="button" data-proj="persp" aria-pressed="true" title="Perspective projection" class="proj-btn px-2 py-1 rounded-lg text-[11px] font-medium transition bg-emerald-500/20 text-emerald-300">Persp</button>
+          <button type="button" data-proj="iso" aria-pressed="false" title="Isometric (orthographic) projection" class="proj-btn px-2 py-1 rounded-lg text-[11px] font-medium transition text-slate-400 hover:text-slate-200 hover:bg-cad-card">Iso</button>
+        </div>
+      </div>
+
+      <!-- Live CSG Status & Triangle Readout -->
+      <div class="flex items-center gap-3 px-3 py-1.5 rounded-xl bg-cad-panel/90 backdrop-blur-md border border-cad-border shadow-xl text-[11px] font-mono pointer-events-auto">
+        <div class="flex items-center gap-1.5">
+          <span id="csgStatusDot" class="w-2 h-2 rounded-full bg-emerald-400"></span>
+          <span id="csgStatusText" class="text-slate-300">Manifold Ready</span>
+        </div>
+        <span class="text-slate-600">|</span>
+        <span id="polyCountText" class="text-slate-400">0 tris</span>
+      </div>
+    </div>
+
+    <!-- Bottom Floating Legend / Hint Bar -->
+    <div class="absolute bottom-3.5 left-3.5 right-3.5 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+      <div class="px-3 py-1.5 rounded-xl bg-cad-panel/85 backdrop-blur-md border border-cad-border text-[11px] text-slate-400 flex items-center gap-3 pointer-events-auto">
+        <span><strong class="text-slate-200">LMB:</strong> Orbit</span>
+        <span><strong class="text-slate-200">RMB:</strong> Pan</span>
+        <span><strong class="text-slate-200">Scroll:</strong> Zoom</span>
+        <span class="hidden sm:inline text-slate-500">• 1 Grid Square = 10 mm</span>
+      </div>
+
+      <!-- Magnet Cavity Legend Badge -->
+      <div id="magnetLegendBadge" class="px-3 py-1.5 rounded-xl bg-cad-panel/85 backdrop-blur-md border border-cad-border text-[11px] flex items-center gap-2 pointer-events-auto">
+        <span class="w-2.5 h-2.5 rounded-full bg-amber-400/80 border border-amber-300"></span>
+        <span id="magnetLegendText" class="text-slate-300 font-mono">2× Ø8.0×2.0mm Magnets</span>
+      </div>
+    </div>
+
+    <!-- Toast Notification Banner (No alert() used!) -->
+    <div id="toastBanner" role="status" aria-live="polite" class="fixed bottom-16 right-5 z-50 transform translate-y-6 opacity-0 pointer-events-none transition-all duration-200 px-4 py-2.5 rounded-xl bg-cad-panel border border-emerald-500/50 shadow-2xl flex items-center gap-2.5 text-xs text-white">
+      <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+      <span id="toastMessage">Exported successfully!</span>
+    </div>
+  </main>
+
+  <!-- MAIN APPLICATION MODULE SCRIPT -->
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+    import ManifoldModule from 'manifold-3d';
+
+    // =========================================================================
+    // 1. CURATED GOOGLE FONTS CATALOG (Direct TTF URLs from Fontsource / GitHub)
+    // =========================================================================
+    const GOOGLE_FONTS = [
+      { name: 'Roboto Bold', url: 'fonts/roboto-latin-700-normal.ttf' },
+      { name: 'Inter Bold', url: 'fonts/inter-latin-700-normal.ttf' },
+      { name: 'Montserrat ExtraBold', url: 'fonts/montserrat-latin-800-normal.ttf' },
+      { name: 'Oswald Bold', url: 'fonts/oswald-latin-700-normal.ttf' },
+      { name: 'JetBrains Mono Bold', url: 'fonts/jetbrains-mono-latin-700-normal.ttf' },
+      { name: 'Space Grotesk Bold', url: 'fonts/space-grotesk-latin-700-normal.ttf' },
+      { name: 'Bebas Neue', url: 'fonts/bebas-neue-latin-400-normal.ttf' },
+      { name: 'Archivo Black', url: 'fonts/archivo-black-latin-400-normal.ttf' },
+      { name: 'Poppins Bold', url: 'fonts/poppins-latin-700-normal.ttf' },
+      { name: 'Fira Code Bold', url: 'fonts/fira-code-latin-700-normal.ttf' },
+      { name: 'Ubuntu Bold', url: 'fonts/ubuntu-latin-700-normal.ttf' },
+      { name: 'Rubik Bold', url: 'fonts/rubik-latin-700-normal.ttf' },
+      { name: 'Comfortaa Bold', url: 'fonts/comfortaa-latin-700-normal.ttf' },
+      { name: 'Righteous', url: 'fonts/righteous-latin-400-normal.ttf' },
+      { name: 'Lobster', url: 'fonts/lobster-latin-400-normal.ttf' },
+      { name: 'Pacifico', url: 'fonts/pacifico-latin-400-normal.ttf' }
+    ];
+
+    const FILAMENT_SWATCHES = [
+      '#1e242b', '#f8fafc', '#10b981', '#3b82f6',
+      '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899'
+    ];
+
+    // =========================================================================
+    // 2. APPLICATION PARAMETRIC STATE
+    // =========================================================================
+    const DEFAULT_STATE = {
+      text: 'M3 × 12mm',
+      fontIndex: 0,
+      customFontName: null,
+      textMode: 'raised', // 'raised' | 'flush'
+      fontSize: 12.0,
+      letterSpacing: 0.4,
+      italicSlant: 0,     // degrees of rightward lean (0 = upright)
+      slantPlate: true,   // also shear the base plate and rim into a parallelogram (on by default)
+      textHeight: 1.2,
+      padX: 6.0,
+      padY: 4.5,
+      cornerRadius: 3.0,
+      baseThickness: 3.2,
+      enableRim: false,
+      enableMagnets: true,
+      magnetShape: 'cylinder', // 'cylinder' | 'rectangle'
+      magnetMount: 'embedded', // 'embedded' (sealed, pause mid-print) | 'inserted' (open pockets on the back)
+      magRetention: 'press',   // inserted only: 'press' (tight fit) | 'glued' (clearance for adhesive)
+      magDiam: 8.0,
+      magThickCyl: 2.0,
+      magLen: 12.0,
+      magWid: 6.0,
+      magThickRect: 2.0,
+      magTol: 0.25,
+      magFloor: 0.6,
+      autoMagCount: true,
+      manualMagCount: 2,
+      baseColor: '#1e242b',
+      textColor: '#10b981',
+      enableFaceLayer: false, // split the top of the plate into a separately coloured part
+      faceThickness: 0.6,     // mm (multiple of the 0.2 mm layer height)
+      faceBorder: 1.2,        // mm of plate-coloured wall around the face (keeps accent off the sides)
+      faceColor: '#f8fafc',
+      colorChangeMode: 'auto', // 'auto' (AMS / tool changer) | 'manual' (single filament, pause to swap)
+      xrayMode: false,
+      wireframeMode: false,
+      sliceZPercent: 100
+    };
+
+    // Default Fit Tolerance (added to magnet diameter/length/width and depth) per mounting style.
+    // Embedded magnets are dropped in loose; rear-inserted ones are either pressed in (tight)
+    // or glued (extra room for adhesive). Choosing a style loads its preset into the slider,
+    // which the user can still fine-tune.
+    const TOLERANCE_PRESETS = { embedded: 0.25, press: 0.10, glued: 0.30 };
+
+    const state = { ...DEFAULT_STATE };
+    const fontCache = new Map();
+    let activeFont = null;
+
+    let computedStats = {
+      plateWidth: 54,
+      plateHeight: 21,
+      totalThickness: 4.4,
+      effectiveBaseThickness: 3.2,
+      magCount: 2,
+      magPositions: [],
+      cavityZMin: 0.6,
+      cavityZMax: 2.85,
+      wasClamped: false
+    };
+
+    // Exportable Manifold Geometries
+    let exportBaseGeometry = null;
+    let exportTextGeometry = null;
+    let exportHasText = false;
+    let exportFaceGeometry = null; // null unless the accent face layer is enabled
+
+    // =========================================================================
+    // 3. THREE.JS SCENE, CAMERA, LIGHTING & CONTROLS SETUP
+    // =========================================================================
+    const container = document.getElementById('viewportContainer');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color('#090c11');
+
+    const perspCamera = new THREE.PerspectiveCamera(
+      38,
+      Math.max(1, container.clientWidth) / Math.max(1, container.clientHeight),
+      0.1,
+      2000
+    );
+    perspCamera.position.set(0, -68, 65);
+    perspCamera.up.set(0, 0, 1);
+
+    // Isometric view = orthographic projection (no perspective foreshortening). Its frustum is
+    // sized in mm; near/far are generous so nothing is clipped while orbiting.
+    const orthoCamera = new THREE.OrthographicCamera(-50, 50, 50, -50, -2000, 2000);
+    orthoCamera.up.set(0, 0, 1);
+
+    let camera = perspCamera;          // the camera currently rendering
+    let projectionMode = 'persp';      // 'persp' | 'iso'
+
+    /** Sets the ortho frustum so `halfHeight` mm is visible above/below centre at zoom 1. */
+    function setOrthoHalfHeight(halfHeight) {
+      const aspect = Math.max(1, container.clientWidth) / Math.max(1, container.clientHeight);
+      orthoCamera.top = halfHeight;
+      orthoCamera.bottom = -halfHeight;
+      orthoCamera.left = -halfHeight * aspect;
+      orthoCamera.right = halfHeight * aspect;
+      orthoCamera.zoom = 1;
+      orthoCamera.updateProjectionMatrix();
+    }
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(container.clientWidth, container.clientHeight);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.localClippingEnabled = true;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.08;
+    container.appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.07;
+    controls.minDistance = 12;
+    controls.maxDistance = 400;
+    controls.target.set(0, 0, 2);
+    controls.minZoom = 0.15;  // orthographic zoom limits (perspective uses min/maxDistance)
+    controls.maxZoom = 12;
+
+    // Three-Point Studio CAD Lighting
+    const hemiLight = new THREE.HemisphereLight(0xdbeafe, 0x1e293b, 0.85);
+    hemiLight.position.set(0, 0, 100);
+    scene.add(hemiLight);
+
+    const keyLight = new THREE.DirectionalLight(0xffffff, 1.35);
+    keyLight.position.set(45, -55, 85);
+    keyLight.castShadow = true;
+    keyLight.shadow.mapSize.set(2048, 2048);
+    keyLight.shadow.camera.near = 10;
+    keyLight.shadow.camera.far = 250;
+    const dShadow = 75;
+    keyLight.shadow.camera.left = -dShadow;
+    keyLight.shadow.camera.right = dShadow;
+    keyLight.shadow.camera.top = dShadow;
+    keyLight.shadow.camera.bottom = -dShadow;
+    keyLight.shadow.bias = -0.0005;
+    scene.add(keyLight);
+
+    const fillLight = new THREE.DirectionalLight(0x93c5fd, 0.45);
+    fillLight.position.set(-60, 45, 45);
+    scene.add(fillLight);
+
+    const rimLight = new THREE.DirectionalLight(0x34d399, 0.25);
+    rimLight.position.set(0, 60, -30);
+    scene.add(rimLight);
+
+    // Build Plate Grid (10mm major squares on XY plane, Z=0)
+    const gridHelper = new THREE.GridHelper(240, 24, 0x2a3952, 0x161f2e);
+    gridHelper.rotation.x = Math.PI / 2;
+    gridHelper.position.z = -0.02;
+    scene.add(gridHelper);
+
+    // Subtle Shadow Catcher Plane on Print Bed
+    const bedPlane = new THREE.Mesh(
+      new THREE.PlaneGeometry(240, 240),
+      new THREE.ShadowMaterial({ opacity: 0.35 })
+    );
+    bedPlane.position.z = -0.01;
+    bedPlane.receiveShadow = true;
+    scene.add(bedPlane);
+
+    // Z-Axis Cross-Section Clipping Plane
+    const clipPlane = new THREE.Plane(new THREE.Vector3(0, 0, -1), 100);
+
+    // Materials
+    const baseMaterial = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(state.baseColor),
+      roughness: 0.42,
+      metalness: 0.06,
+      clippingPlanes: [clipPlane],
+      clipShadows: true,
+      side: THREE.FrontSide
+    });
+
+    const textMaterial = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(state.textColor),
+      roughness: 0.35,
+      metalness: 0.08,
+      clippingPlanes: [clipPlane],
+      clipShadows: true,
+      side: THREE.FrontSide
+    });
+
+    const faceMaterial = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(state.faceColor),
+      roughness: 0.4,
+      metalness: 0.06,
+      clippingPlanes: [clipPlane],
+      clipShadows: true,
+      side: THREE.FrontSide
+    });
+
+    const ghostMagnetMaterial = new THREE.MeshStandardMaterial({
+      color: 0xf59e0b,
+      emissive: 0xb45309,
+      emissiveIntensity: 0.35,
+      roughness: 0.25,
+      metalness: 0.85,
+      transparent: true,
+      opacity: 0.78
+    });
+
+    // Scene Meshes
+    const labelGroup = new THREE.Group();
+    scene.add(labelGroup);
+
+    const baseMesh = new THREE.Mesh(new THREE.BufferGeometry(), baseMaterial);
+    baseMesh.castShadow = true;
+    baseMesh.receiveShadow = true;
+    labelGroup.add(baseMesh);
+
+    const textMesh = new THREE.Mesh(new THREE.BufferGeometry(), textMaterial);
+    textMesh.castShadow = true;
+    textMesh.receiveShadow = true;
+    labelGroup.add(textMesh);
+
+    const faceMesh = new THREE.Mesh(new THREE.BufferGeometry(), faceMaterial);
+    faceMesh.castShadow = true;
+    faceMesh.receiveShadow = true;
+    faceMesh.visible = false;
+    labelGroup.add(faceMesh);
+
+    const ghostMagnetsGroup = new THREE.Group();
+    labelGroup.add(ghostMagnetsGroup);
+
+    // Manifold (WASM) performs every boolean cut. Unlike a BSP/BVH CSG, its output is guaranteed
+    // to be a watertight 2-manifold, so slicers report no open edges and need no repair.
+    const manifoldWasm = await ManifoldModule();
+    manifoldWasm.setup();
+    const { Manifold, Mesh: ManifoldMesh } = manifoldWasm;
+
+    /** three.js geometry (closed solid) -> Manifold. Welds on position only first. */
+    function toManifold(geo) {
+      const src = geo.index ? geo.toNonIndexed() : geo;
+      const posOnly = new THREE.BufferGeometry();
+      posOnly.setAttribute('position', src.attributes.position.clone());
+      if (src !== geo) src.dispose();
+      const welded = mergeVertices(posOnly, 1e-5);
+      posOnly.dispose();
+      const mesh = new ManifoldMesh({
+        numProp: 3,
+        vertProperties: new Float32Array(welded.attributes.position.array),
+        triVerts: new Uint32Array(welded.index.array)
+      });
+      welded.dispose();
+      mesh.merge();
+      const solid = new Manifold(mesh);
+      if (solid.status() !== 'NoError') {
+        const status = solid.status();
+        solid.delete();
+        throw new Error(`Input solid is not manifold (${status})`);
+      }
+      return solid;
+    }
+
+    /** Subtracts `cutterGeo` from `solid`, freeing the inputs; returns the new Manifold. */
+    function manifoldSubtract(solid, cutterGeo) {
+      const cutter = toManifold(cutterGeo);
+      const result = solid.subtract(cutter);
+      cutter.delete();
+      solid.delete();
+      return result;
+    }
+
+    /** Manifold -> non-indexed three.js geometry (position + normal + empty uv). */
+    function fromManifold(solid) {
+      const mesh = solid.getMesh();
+      const np = mesh.numProp;
+      const tv = mesh.triVerts, vp = mesh.vertProperties;
+      const out = new Float32Array(tv.length * 3);
+      for (let i = 0; i < tv.length; i++) {
+        out[i * 3] = vp[tv[i] * np];
+        out[i * 3 + 1] = vp[tv[i] * np + 1];
+        out[i * 3 + 2] = vp[tv[i] * np + 2];
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(out, 3));
+      return prepareCsgGeometry(geo);
+    }
+
+    // =========================================================================
+    // 4. FONT LOADING & 2D VECTOR POLYGON UNION / POLYTREE RESOLUTION
+    // =========================================================================
+    // Incremented on every font change; a fetch that finishes after a newer request is ignored
+    let fontRequestId = 0;
+
+    async function loadFontByIndex(index) {
+      const entry = GOOGLE_FONTS[index];
+      if (!entry) return null;
+      const requestId = ++fontRequestId;
+
+      setFontStatus('loading', 'Loading font...');
+      if (fontCache.has(entry.url)) {
+        activeFont = fontCache.get(entry.url);
+        setFontStatus('ready', 'Ready');
+        return activeFont;
+      }
+
+      try {
+        const response = await fetch(entry.url);
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const buffer = await response.arrayBuffer();
+        const parsed = window.opentype.parse(buffer);
+        fontCache.set(entry.url, parsed);
+        if (requestId !== fontRequestId) return null; // superseded by a newer font choice
+        activeFont = parsed;
+        setFontStatus('ready', 'Ready');
+        return parsed;
+      } catch (err) {
+        console.warn('Font fetch failed, trying fallback:', err);
+        if (requestId !== fontRequestId) return null;
+        if (index !== 0 && fontCache.has(GOOGLE_FONTS[0].url)) {
+          activeFont = fontCache.get(GOOGLE_FONTS[0].url);
+          setFontStatus('error', 'Fallback font');
+          return activeFont;
+        }
+        setFontStatus('error', 'Font error');
+        return null;
+      }
+    }
+
+    function setFontStatus(type, label) {
+      const badge = document.getElementById('fontStatusBadge');
+      if (!badge) return;
+      if (type === 'loading') {
+        badge.className = 'text-[10px] font-mono text-amber-400 flex items-center gap-1';
+        badge.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse-dot"></span>';
+      } else if (type === 'error') {
+        badge.className = 'text-[10px] font-mono text-rose-400 flex items-center gap-1';
+        badge.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-rose-400"></span>';
+      } else {
+        badge.className = 'text-[10px] font-mono text-emerald-400 flex items-center gap-1';
+        badge.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>';
+      }
+      // Label may contain an uploaded file name: insert as text, never as HTML
+      badge.appendChild(document.createTextNode(' ' + label));
+    }
+
+    /**
+     * Converts multi-line text string into an array of cleaned THREE.Shape contours
+     * using OpenType glyph paths + ClipperLib boolean union.
+     */
+    function buildTextShapes(font, rawText, fontSizeMm, trackingMm) {
+      const lines = (rawText || ' ').split(/\r?\n/);
+      const lineHeightMm = fontSizeMm * 1.24;
+      const allShapes = [];
+
+      lines.forEach((lineStr, lineIdx) => {
+        const chars = Array.from(lineStr);
+        if (chars.length === 0) return;
+
+        // Measure line width first so multi-line text is horizontally centered
+        let cursorX = 0;
+        const scale = fontSizeMm / font.unitsPerEm;
+        const glyphPlacements = [];
+
+        for (let i = 0; i < chars.length; i++) {
+          const ch = chars[i];
+          const glyph = font.charToGlyph(ch);
+          const nextGlyph = i + 1 < chars.length ? font.charToGlyph(chars[i + 1]) : null;
+          const kerning = nextGlyph ? font.getKerningValue(glyph, nextGlyph) * scale : 0;
+          const advance = (glyph.advanceWidth || font.unitsPerEm * 0.5) * scale;
+
+          glyphPlacements.push({ glyph, x: cursorX });
+          cursorX += advance + kerning + (i < chars.length - 1 ? trackingMm : 0);
+        }
+
+        const lineWidth = cursorX;
+        const startX = -lineWidth / 2;
+        const baselineY = -lineIdx * lineHeightMm;
+
+        // Combine glyph paths per line so overlapping script/italic characters union cleanly
+        const linePath = new window.opentype.Path();
+        for (const item of glyphPlacements) {
+          const gPath = item.glyph.getPath(startX + item.x, -baselineY, fontSizeMm);
+          linePath.extend(gPath);
+        }
+
+        const lineShapes = opentypePathToThreeShapes(linePath, 0, 0);
+        allShapes.push(...lineShapes);
+      });
+
+      return allShapes;
+    }
+
+    /**
+     * Converts opentype.js Path commands into strictly simple, non-self-intersecting
+     * THREE.Shape objects with exact PolyTree outer-vs-hole hierarchy using ClipperLib.
+     * Dissolves overlapping strokes (e.g., Pacifico, Lobster, Oswald, variable fonts)
+     * and enforces CCW outer winding and CW hole winding for artifact-free triangulation.
+     */
+    function opentypePathToThreeShapes(otPath, offsetX, offsetY) {
+      const rawSubPaths = [];
+      let currentPts = [];
+
+      const flushSubPath = () => {
+        if (currentPts.length >= 3) {
+          const cleaned = [currentPts[0]];
+          for (let i = 1; i < currentPts.length; i++) {
+            if (currentPts[i].distanceToSquared(cleaned[cleaned.length - 1]) > 4e-6) {
+              cleaned.push(currentPts[i]);
+            }
+          }
+          if (cleaned.length >= 3 && cleaned[0].distanceToSquared(cleaned[cleaned.length - 1]) <= 4e-6) {
+            cleaned.pop();
+          }
+          if (cleaned.length >= 3) {
+            rawSubPaths.push(cleaned);
+          }
+        }
+        currentPts = [];
+      };
+
+      const getCurveSteps = (p0, p1, p2, p3 = null) => {
+        const d1 = Math.hypot(p1.x - p0.x, p1.y - p0.y);
+        const d2 = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+        const d3 = p3 ? Math.hypot(p3.x - p2.x, p3.y - p2.y) : 0;
+        const approxLen = d1 + d2 + d3;
+        return Math.min(24, Math.max(6, Math.ceil(approxLen * 3.5)));
+      };
+
+      let cx = 0;
+      let cy = 0;
+
+      for (const cmd of otPath.commands) {
+        if (cmd.type === 'M') {
+          flushSubPath();
+          cx = cmd.x;
+          cy = -cmd.y;
+          currentPts.push(new THREE.Vector2(cx + offsetX, cy + offsetY));
+        } else if (cmd.type === 'L') {
+          cx = cmd.x;
+          cy = -cmd.y;
+          currentPts.push(new THREE.Vector2(cx + offsetX, cy + offsetY));
+        } else if (cmd.type === 'Q') {
+          const x0 = cx, y0 = cy;
+          const x1 = cmd.x1, y1 = -cmd.y1;
+          const x2 = cmd.x, y2 = -cmd.y;
+          const steps = getCurveSteps({ x: x0, y: y0 }, { x: x1, y: y1 }, { x: x2, y: y2 });
+          for (let s = 1; s <= steps; s++) {
+            const t = s / steps;
+            const mt = 1 - t;
+            const px = mt * mt * x0 + 2 * mt * t * x1 + t * t * x2;
+            const py = mt * mt * y0 + 2 * mt * t * y1 + t * t * y2;
+            currentPts.push(new THREE.Vector2(px + offsetX, py + offsetY));
+          }
+          cx = x2;
+          cy = y2;
+        } else if (cmd.type === 'C') {
+          const x0 = cx, y0 = cy;
+          const x1 = cmd.x1, y1 = -cmd.y1;
+          const x2 = cmd.x2, y2 = -cmd.y2;
+          const x3 = cmd.x, y3 = -cmd.y;
+          const steps = getCurveSteps(
+            { x: x0, y: y0 },
+            { x: x1, y: y1 },
+            { x: x2, y: y2 },
+            { x: x3, y: y3 }
+          );
+          for (let s = 1; s <= steps; s++) {
+            const t = s / steps;
+            const mt = 1 - t;
+            const px = mt * mt * mt * x0 + 3 * mt * mt * t * x1 + 3 * mt * t * t * x2 + t * t * t * x3;
+            const py = mt * mt * mt * y0 + 3 * mt * mt * t * y1 + 3 * mt * t * t * y2 + t * t * t * y3;
+            currentPts.push(new THREE.Vector2(px + offsetX, py + offsetY));
+          }
+          cx = x3;
+          cy = y3;
+        } else if (cmd.type === 'Z') {
+          flushSubPath();
+        }
+      }
+      flushSubPath();
+
+      if (rawSubPaths.length === 0) return [];
+
+      // Use ClipperLib integer boolean union (NonZero fill rule) + PolyTree to resolve
+      // self-intersections, overlapping strokes, and exact nested outer/hole topology
+      const ClipperLib = window.ClipperLib;
+      if (ClipperLib) {
+        const SCALE = 100000;
+        const subjPaths = rawSubPaths.map(pts =>
+          pts.map(p => ({
+            X: Math.round(p.x * SCALE),
+            Y: Math.round(p.y * SCALE)
+          }))
+        );
+
+        const simplified = ClipperLib.Clipper.SimplifyPolygons(
+          subjPaths,
+          ClipperLib.PolyFillType.pftNonZero
+        );
+
+        const cleanedInput = ClipperLib.Clipper.CleanPolygons
+          ? ClipperLib.Clipper.CleanPolygons(simplified, 0.002 * SCALE)
+          : simplified;
+
+        const clipper = new ClipperLib.Clipper();
+        clipper.StrictlySimple = true;
+        clipper.AddPaths(cleanedInput, ClipperLib.PolyType.ptSubject, true);
+
+        const polyTree = new ClipperLib.PolyTree();
+        const succeeded = clipper.Execute(
+          ClipperLib.ClipType.ctUnion,
+          polyTree,
+          ClipperLib.PolyFillType.pftNonZero,
+          ClipperLib.PolyFillType.pftNonZero
+        );
+
+        if (succeeded) {
+          const shapes = [];
+          const toVector2Ring = (cPath) => {
+            const ring = [];
+            for (let i = 0; i < cPath.length; i++) {
+              const vx = cPath[i].X / SCALE;
+              const vy = cPath[i].Y / SCALE;
+              if (ring.length === 0 || Math.hypot(vx - ring[ring.length - 1].x, vy - ring[ring.length - 1].y) > 1e-4) {
+                ring.push(new THREE.Vector2(vx, vy));
+              }
+            }
+            if (ring.length >= 3 && ring[0].distanceTo(ring[ring.length - 1]) <= 1e-4) {
+              ring.pop();
+            }
+            return ring;
+          };
+
+          const processOuterNode = (outerNode) => {
+            const outerPts = toVector2Ring(outerNode.Contour());
+            if (outerPts.length < 3 || Math.abs(THREE.ShapeUtils.area(outerPts)) < 1e-5) return;
+
+            if (THREE.ShapeUtils.area(outerPts) < 0) {
+              outerPts.reverse();
+            }
+
+            const shape = new THREE.Shape(outerPts);
+            const holeNodes = outerNode.Childs();
+
+            for (let h = 0; h < holeNodes.length; h++) {
+              const holeNode = holeNodes[h];
+              const holePts = toVector2Ring(holeNode.Contour());
+              if (holePts.length >= 3 && Math.abs(THREE.ShapeUtils.area(holePts)) >= 1e-5) {
+                if (THREE.ShapeUtils.area(holePts) > 0) {
+                  holePts.reverse();
+                }
+                shape.holes.push(new THREE.Path(holePts));
+              }
+
+              const islandNodes = holeNode.Childs();
+              for (let k = 0; k < islandNodes.length; k++) {
+                processOuterNode(islandNodes[k]);
+              }
+            }
+
+            shapes.push(shape);
+          };
+
+          const topNodes = polyTree.Childs();
+          for (let i = 0; i < topNodes.length; i++) {
+            processOuterNode(topNodes[i]);
+          }
+
+          if (shapes.length > 0) {
+            return shapes;
+          }
+        }
+      }
+
+      return fallbackSubPathsToShapes(rawSubPaths);
+    }
+
+    function fallbackSubPathsToShapes(subPaths) {
+      const entries = subPaths.map(pts => {
+        const area = THREE.ShapeUtils.area(pts);
+        const box = new THREE.Box2().setFromPoints(pts);
+        return { pts, area, absArea: Math.abs(area), box, isHole: false, holes: [] };
+      });
+
+      entries.sort((a, b) => b.absArea - a.absArea);
+
+      for (let i = 0; i < entries.length; i++) {
+        const inner = entries[i];
+        const testPt = inner.pts[0];
+        for (let j = i - 1; j >= 0; j--) {
+          const outer = entries[j];
+          if (outer.isHole) continue;
+          if (outer.box.containsPoint(testPt) && pointInPolygon(testPt, outer.pts)) {
+            inner.isHole = true;
+            outer.holes.push(inner.pts);
+            break;
+          }
+        }
+      }
+
+      const shapes = [];
+      for (const ent of entries) {
+        if (ent.isHole) continue;
+        const outerPts = ent.area < 0 ? [...ent.pts].reverse() : ent.pts;
+        const shape = new THREE.Shape(outerPts);
+        for (const hPts of ent.holes) {
+          const hArea = THREE.ShapeUtils.area(hPts);
+          const holeOrdered = hArea > 0 ? [...hPts].reverse() : hPts;
+          shape.holes.push(new THREE.Path(holeOrdered));
+        }
+        shapes.push(shape);
+      }
+      return shapes;
+    }
+
+    function pointInPolygon(pt, polygon) {
+      let inside = false;
+      for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+        const xi = polygon[i].x, yi = polygon[i].y;
+        const xj = polygon[j].x, yj = polygon[j].y;
+        const intersect = ((yi > pt.y) !== (yj > pt.y)) &&
+          (pt.x < (xj - xi) * (pt.y - yi) / ((yj - yi) || 1e-12) + xi);
+        if (intersect) inside = !inside;
+      }
+      return inside;
+    }
+
+    // =========================================================================
+    // 5. PARAMETRIC 3D SOLID & CSG CAVITY GENERATION
+    // =========================================================================
+    function createRoundedRectShape(width, height, radius) {
+      const r = Math.min(radius, width / 2 - 0.01, height / 2 - 0.01);
+      const x = -width / 2;
+      const y = -height / 2;
+      const shape = new THREE.Shape();
+
+      if (r <= 0.01) {
+        shape.moveTo(x, y);
+        shape.lineTo(x + width, y);
+        shape.lineTo(x + width, y + height);
+        shape.lineTo(x, y + height);
+        shape.closePath();
+        return shape;
+      }
+
+      // True circular corner arcs (quadratic curves bulge, making rim walls uneven at corners)
+      const H = Math.PI / 2;
+      shape.moveTo(x + r, y);
+      shape.lineTo(x + width - r, y);
+      shape.absarc(x + width - r, y + r, r, -H, 0, false);
+      shape.lineTo(x + width, y + height - r);
+      shape.absarc(x + width - r, y + height - r, r, 0, H, false);
+      shape.lineTo(x + r, y + height);
+      shape.absarc(x + r, y + height - r, r, H, 2 * H, false);
+      shape.lineTo(x, y + r);
+      shape.absarc(x + r, y + r, r, 2 * H, 3 * H, false);
+      shape.closePath();
+      return shape;
+    }
+
+    function prepareCsgGeometry(rawGeo) {
+      const geo = rawGeo.index ? rawGeo.toNonIndexed() : rawGeo.clone();
+      geo.computeVertexNormals();
+      const posCount = geo.attributes.position.count;
+      if (!geo.attributes.uv) {
+        geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(posCount * 2), 2));
+      }
+      for (const key of Object.keys(geo.attributes)) {
+        if (key !== 'position' && key !== 'normal' && key !== 'uv') {
+          geo.deleteAttribute(key);
+        }
+      }
+      return geo;
+    }
+
+    /**
+     * Welds duplicate vertices, prunes zero-area/degenerate triangles, computes outward
+     * vertex normals, and verifies watertight manifold edge topology (every half-edge paired).
+     */
+    function cleanAndVerifyManifoldGeometry(rawGeo) {
+      const nonIdx = rawGeo.index ? rawGeo.toNonIndexed() : rawGeo.clone();
+      const pos = nonIdx.attributes.position;
+      const cleanPositions = [];
+
+      const vA = new THREE.Vector3();
+      const vB = new THREE.Vector3();
+      const vC = new THREE.Vector3();
+      const e1 = new THREE.Vector3();
+      const e2 = new THREE.Vector3();
+      const cross = new THREE.Vector3();
+
+      for (let i = 0; i < pos.count; i += 3) {
+        vA.fromBufferAttribute(pos, i);
+        vB.fromBufferAttribute(pos, i + 1);
+        vC.fromBufferAttribute(pos, i + 2);
+
+        e1.subVectors(vB, vA);
+        e2.subVectors(vC, vA);
+        cross.crossVectors(e1, e2);
+
+        if (cross.lengthSq() > 1e-16) {
+          cleanPositions.push(
+            vA.x, vA.y, vA.z,
+            vB.x, vB.y, vB.z,
+            vC.x, vC.y, vC.z
+          );
+        }
+      }
+      nonIdx.dispose();
+
+      const filteredGeo = new THREE.BufferGeometry();
+      filteredGeo.setAttribute('position', new THREE.Float32BufferAttribute(cleanPositions, 3));
+
+      const welded = mergeVertices(filteredGeo, 5e-4);
+      filteredGeo.dispose();
+
+      // Welding can collapse slivers into triangles with repeated indices: drop them
+      if (welded.index) {
+        const src = welded.index.array;
+        const kept = [];
+        for (let i = 0; i < src.length; i += 3) {
+          const a = src[i], b = src[i + 1], c = src[i + 2];
+          if (a !== b && b !== c && a !== c) kept.push(a, b, c);
+        }
+        if (kept.length !== src.length) welded.setIndex(kept);
+      }
+
+      const index = welded.index;
+      const wPos = welded.attributes.position;
+      let isWatertight = true;
+      let boundaryEdges = 0;
+
+      if (index && wPos.count > 0) {
+        const directedEdges = new Map();
+        const addHalfEdge = (a, b) => {
+          if (a === b) return;
+          const key = `${a}_${b}`;
+          directedEdges.set(key, (directedEdges.get(key) || 0) + 1);
+        };
+
+        for (let i = 0; i < index.count; i += 3) {
+          const i0 = index.getX(i);
+          const i1 = index.getX(i + 1);
+          const i2 = index.getX(i + 2);
+          addHalfEdge(i0, i1);
+          addHalfEdge(i1, i2);
+          addHalfEdge(i2, i0);
+        }
+
+        for (let i = 0; i < index.count; i += 3) {
+          const tri = [index.getX(i), index.getX(i + 1), index.getX(i + 2)];
+          for (let e = 0; e < 3; e++) {
+            const a = tri[e];
+            const b = tri[(e + 1) % 3];
+            if (a === b) continue;
+            const fwd = directedEdges.get(`${a}_${b}`) || 0;
+            const rev = directedEdges.get(`${b}_${a}`) || 0;
+            if (fwd !== 1 || rev !== 1) {
+              isWatertight = false;
+              boundaryEdges++;
+            }
+          }
+        }
+      } else {
+        isWatertight = false;
+      }
+
+      const finalGeo = welded.toNonIndexed();
+      welded.dispose();
+      finalGeo.computeVertexNormals();
+
+      const triCount = Math.floor(finalGeo.attributes.position.count / 3);
+      return {
+        geometry: finalGeo,
+        isWatertight,
+        boundaryEdges,
+        triCount
+      };
+    }
+
+    function rebuildLabelGeometry() {
+      const statusDot = document.getElementById('csgStatusDot');
+      const statusText = document.getElementById('csgStatusText');
+      if (!activeFont) {
+        statusDot.className = 'w-2 h-2 rounded-full bg-rose-500';
+        statusText.textContent = 'No font loaded';
+        return;
+      }
+
+      statusDot.className = 'w-2 h-2 rounded-full bg-amber-400 animate-pulse-dot';
+      statusText.textContent = 'Building CSG...';
+
+      try {
+        // 1. Generate 2D Vector Shapes for Text
+        const textShapes = buildTextShapes(
+          activeFont,
+          state.text.trim().length > 0 ? state.text : ' ',
+          state.fontSize,
+          state.letterSpacing
+        );
+
+        let textWidth = 24;
+        let textHeight2D = state.fontSize;
+        let textCenterX = 0;
+        let textCenterY = 0;
+
+        // Italic slant: shear X by Y (x' = x + k·y). The text is sheared about its own vertical
+        // centre; the optional plate/rim shear is about Y = 0, where the centred text ends up, so
+        // both lean around the same line. All shearing happens BEFORE the magnet pockets are cut,
+        // so the pockets keep their true round/rectangular shape.
+        const shearK = Math.tan(THREE.MathUtils.degToRad(state.italicSlant || 0));
+        const hasSlant = Math.abs(shearK) > 1e-6;
+        const slantPlate = hasSlant && state.slantPlate;
+        const makeShear = (pivotY) => new THREE.Matrix4().set(
+          1, shearK, 0, -shearK * pivotY,
+          0, 1, 0, 0,
+          0, 0, 1, 0,
+          0, 0, 0, 1
+        );
+        let textShearMatrix = new THREE.Matrix4();
+        const plateShearMatrix = makeShear(0);
+
+        if (textShapes.length > 0) {
+          const tempGeo = new THREE.ShapeGeometry(textShapes, 12);
+          tempGeo.computeBoundingBox();
+          const bb = tempGeo.boundingBox;
+          textCenterY = (bb.min.y + bb.max.y) / 2;
+          const uprightCenterX = (bb.min.x + bb.max.x) / 2;
+          const uprightWidth = bb.max.x - bb.min.x;
+          textHeight2D = Math.max(4, bb.max.y - bb.min.y);
+
+          if (hasSlant) {
+            textShearMatrix = makeShear(textCenterY);
+            tempGeo.applyMatrix4(textShearMatrix);
+            tempGeo.computeBoundingBox();
+          }
+          const sb = tempGeo.boundingBox;
+          if (slantPlate) {
+            // Text and plate lean together: size the plate from the upright text and keep the
+            // shear pivot (upright centre) at the origin so the text sits centred in the parallelogram
+            textWidth = Math.max(4, uprightWidth);
+            textCenterX = uprightCenterX;
+          } else {
+            // Upright plate: it must enclose the slanted letters
+            textWidth = Math.max(4, sb.max.x - sb.min.x);
+            textCenterX = (sb.min.x + sb.max.x) / 2;
+          }
+          tempGeo.dispose();
+        }
+
+        // 2. Compute Base Plate Dimensions (ensuring magnet cavity clearance)
+        const magNominalThick = state.magnetShape === 'cylinder' ? state.magThickCyl : state.magThickRect;
+        const cavityHeight = magNominalThick + state.magTol;
+        const cavityFootprintX = state.magnetShape === 'cylinder'
+          ? state.magDiam + state.magTol
+          : state.magLen + state.magTol;
+        const cavityFootprintY = state.magnetShape === 'cylinder'
+          ? state.magDiam + state.magTol
+          : state.magWid + state.magTol;
+
+        const minPlateWidth = state.enableMagnets
+          ? cavityFootprintX + 4.0 + (slantPlate ? shearK * cavityFootprintY : 0)
+          : 12.0;
+        const minPlateHeight = state.enableMagnets ? cavityFootprintY + 3.2 : 10.0;
+
+        const plateWidth = Number(Math.max(textWidth + state.padX * 2, minPlateWidth).toFixed(2));
+        const plateHeight = Number(Math.max(textHeight2D + state.padY * 2, minPlateHeight).toFixed(2));
+
+        // 3. Enforce Minimum Top Roof / Bridge Thickness Above Magnets (at least 0.6mm + flush inlay depth)
+        const minTopBridge = 0.6 + (state.textMode === 'flush' ? state.textHeight : 0);
+        // Without magnets a flush inlay still needs a solid floor under the text pockets.
+        // Embedded: pocket starts above the floor and its top snaps up to the 0.2 mm layer grid
+        // so the pause-before-roof layer is exact. Inserted: pocket opens at the back (Z = 0)
+        // and is exactly magnet + tolerance deep, so the magnet sits just below the back face.
+        const LAYER_H = 0.2;
+        const isInserted = state.magnetMount === 'inserted';
+        const cavityTopZ = isInserted
+          ? Number(cavityHeight.toFixed(2))
+          : Number((Math.ceil((state.magFloor + cavityHeight) / LAYER_H - 1e-6) * LAYER_H).toFixed(2));
+        // Accent face layer: the top faceThickness of the plate becomes its own coloured part. It must
+        // stay clear of the magnet pockets (≥ 0.2 mm of body-coloured roof between them) so the split
+        // plane never coincides with a pocket roof.
+        const faceT = state.enableFaceLayer ? state.faceThickness : 0;
+        const faceRoofNeed = faceT > 0 ? faceT + 0.2 : 0;
+        const rawMinBase = state.enableMagnets
+          ? cavityTopZ + Math.max(minTopBridge, faceRoofNeed)
+          : Math.max(1.6, minTopBridge, faceT > 0 ? faceT + 0.4 : 0);
+        // Snap up to the 0.2 mm layer grid so colour-swap pauses (face, text) fall on whole layers
+        const minRequiredBaseThick = Number((Math.ceil(rawMinBase / LAYER_H - 1e-6) * LAYER_H).toFixed(2));
+
+        let effectiveBaseThick = state.baseThickness;
+        let wasClamped = false;
+        if (effectiveBaseThick < minRequiredBaseThick) {
+          effectiveBaseThick = minRequiredBaseThick;
+          wasClamped = true;
+        }
+
+        // 4. Calculate Magnet Count & X-Axis Distribution Based on Plate Width
+        // A slanted plate's end walls lean inward by k·y across the pocket's half-height: add that
+        // so the wall beside the outermost pocket stays as thick as on an upright plate.
+        const slantEndAllowance = slantPlate ? shearK * cavityFootprintY / 2 : 0;
+        const endMargin = Math.max(3.5, state.cornerRadius * 0.75) + slantEndAllowance;
+        const usableSpan = Math.max(0, plateWidth - endMargin * 2 - cavityFootprintX);
+        const minSpacingBetweenCenters = cavityFootprintX + 4.0;
+        const maxFittingMagnets = Math.max(1, Math.floor(usableSpan / minSpacingBetweenCenters) + 1);
+
+        let magCount = 1;
+        if (state.enableMagnets) {
+          if (state.autoMagCount) {
+            magCount = Math.min(6, Math.max(1, Math.floor((plateWidth - endMargin * 2) / (cavityFootprintX + 8.0))));
+          } else {
+            magCount = Math.min(state.manualMagCount, maxFittingMagnets);
+          }
+        }
+
+        const magPositions = [];
+        if (state.enableMagnets) {
+          if (magCount === 1) {
+            magPositions.push(0);
+          } else {
+            const span = Math.max(0, plateWidth - endMargin * 2 - cavityFootprintX);
+            const step = span / (magCount - 1);
+            const startX = -span / 2;
+            for (let i = 0; i < magCount; i++) {
+              magPositions.push(Number((startX + i * step).toFixed(3)));
+            }
+          }
+        }
+
+        // 5. Build Base Plate Solid Geometry (Z = 0 to effectiveBaseThick). With an accent face
+        // layer, the face is an inset panel from faceSplitZ to the top; the body keeps a
+        // plate-coloured border wall around it so the accent colour never shows on the sides.
+        const faceSplitZ = Number((effectiveBaseThick - faceT).toFixed(3));
+        const plateShape = createRoundedRectShape(plateWidth, plateHeight, state.cornerRadius);
+        const rawPlateGeo = new THREE.ExtrudeGeometry(plateShape, {
+          depth: effectiveBaseThick,
+          bevelEnabled: false,
+          curveSegments: 24
+        });
+        if (slantPlate) rawPlateGeo.applyMatrix4(plateShearMatrix); // skew before pockets are cut
+        const plateGeo = prepareCsgGeometry(rawPlateGeo);
+        rawPlateGeo.dispose();
+
+        // All boolean cuts below run in Manifold (WASM objects: freed explicitly after step 8)
+        let baseSolid = toManifold(plateGeo);
+        plateGeo.dispose();
+        let faceSolid = null;
+
+        // Inset outline of the face panel. On a slanted plate the end walls lean, so widen the
+        // horizontal inset by 1/cos(angle) to keep the border's true (perpendicular) width.
+        let faceShape = null;
+        if (faceT > 0) {
+          const border = state.faceBorder;
+          const borderX = slantPlate ? border / Math.cos(Math.atan(shearK)) : border;
+          faceShape = createRoundedRectShape(
+            Math.max(2, plateWidth - borderX * 2),
+            Math.max(2, plateHeight - border * 2),
+            Math.max(0, state.cornerRadius - border)
+          );
+
+          // Recess the body where the face panel sits (cutter pokes above the top: no coplanar faces)
+          const rawRecess = new THREE.ExtrudeGeometry(faceShape, {
+            depth: faceT + 0.5,
+            bevelEnabled: false,
+            curveSegments: 24
+          });
+          if (slantPlate) rawRecess.applyMatrix4(plateShearMatrix);
+          rawRecess.translate(0, 0, faceSplitZ);
+          const recessGeo = prepareCsgGeometry(rawRecess);
+          rawRecess.dispose();
+          baseSolid = manifoldSubtract(baseSolid, recessGeo);
+          recessGeo.dispose();
+        }
+
+        // 6. Subtract Magnet Cavities via CSG (sealed inside, or open to the back face)
+        const cavityZMin = isInserted ? 0 : state.magFloor;
+        const cavityZMax = cavityTopZ;
+        // Rear pockets: extend the cutter below the plate so it never shares the bottom face (coplanar CSG)
+        const cutterZMin = isInserted ? -0.5 : cavityZMin;
+        const cavityZCenter = (cutterZMin + cavityZMax) / 2;
+        const cavityDepth = cavityZMax - cutterZMin;
+
+        if (state.enableMagnets && magPositions.length > 0) {
+          const cavityGeos = [];
+          for (const mx of magPositions) {
+            let singleCavity;
+            if (state.magnetShape === 'cylinder') {
+              singleCavity = new THREE.CylinderGeometry(
+                cavityFootprintX / 2,
+                cavityFootprintX / 2,
+                cavityDepth,
+                40
+              );
+              singleCavity.rotateX(Math.PI / 2);
+            } else {
+              singleCavity = new THREE.BoxGeometry(
+                cavityFootprintX,
+                cavityFootprintY,
+                cavityDepth
+              );
+            }
+            singleCavity.translate(mx, 0, cavityZCenter);
+            cavityGeos.push(prepareCsgGeometry(singleCavity));
+            singleCavity.dispose();
+          }
+
+          const mergedCavities = mergeGeometries(cavityGeos, false);
+          cavityGeos.forEach(g => g.dispose());
+
+          baseSolid = manifoldSubtract(baseSolid, mergedCavities);
+          mergedCavities.dispose();
+        }
+
+        // 7. Build Text & Optional Decorative Rim Solid Geometry
+        const extrudeDepth = state.textHeight;
+        const textZStart = state.textMode === 'raised'
+          ? effectiveBaseThick
+          : effectiveBaseThick - extrudeDepth;
+
+        const textParts = [];
+        // Flush mode pocket cutters: same footprint as the inlay, but extending well above
+        // the plate top (avoids coplanar CSG faces) and, for the rim, beyond the plate edge.
+        const cutterParts = [];
+        const cutterOverhang = 0.5;
+        if (textShapes.length > 0) {
+          const centeredTextGeo = new THREE.ExtrudeGeometry(textShapes, {
+            depth: extrudeDepth,
+            bevelEnabled: false,
+            curveSegments: 12
+          });
+          centeredTextGeo.applyMatrix4(textShearMatrix); // italic slant (identity when 0°)
+          centeredTextGeo.translate(-textCenterX, -textCenterY, textZStart);
+          textParts.push(prepareCsgGeometry(centeredTextGeo));
+          centeredTextGeo.dispose();
+
+          if (state.textMode === 'flush') {
+            const textCutter = new THREE.ExtrudeGeometry(textShapes, {
+              depth: extrudeDepth + cutterOverhang,
+              bevelEnabled: false,
+              curveSegments: 12
+            });
+            textCutter.applyMatrix4(textShearMatrix);
+            textCutter.translate(-textCenterX, -textCenterY, textZStart);
+            cutterParts.push(prepareCsgGeometry(textCutter));
+            textCutter.dispose();
+          }
+        }
+
+        if (state.enableRim) {
+          const rimThickness = 1.2;
+          const rimOuter = createRoundedRectShape(plateWidth, plateHeight, state.cornerRadius);
+          const rimInner = createRoundedRectShape(
+            Math.max(4, plateWidth - rimThickness * 2),
+            Math.max(4, plateHeight - rimThickness * 2),
+            Math.max(0, state.cornerRadius - rimThickness)
+          );
+          rimOuter.holes.push(rimInner);
+
+          const rimGeo = new THREE.ExtrudeGeometry(rimOuter, {
+            depth: extrudeDepth,
+            bevelEnabled: false,
+            curveSegments: 24
+          });
+          if (slantPlate) rimGeo.applyMatrix4(plateShearMatrix);
+          rimGeo.translate(0, 0, textZStart);
+          textParts.push(prepareCsgGeometry(rimGeo));
+          rimGeo.dispose();
+
+          if (state.textMode === 'flush') {
+            const rimCutterOuter = createRoundedRectShape(plateWidth + 4, plateHeight + 4, state.cornerRadius + 2);
+            rimCutterOuter.holes.push(createRoundedRectShape(
+              Math.max(4, plateWidth - rimThickness * 2),
+              Math.max(4, plateHeight - rimThickness * 2),
+              Math.max(0, state.cornerRadius - rimThickness)
+            ));
+            const rimCutter = new THREE.ExtrudeGeometry(rimCutterOuter, {
+              depth: extrudeDepth + cutterOverhang,
+              bevelEnabled: false,
+              curveSegments: 24
+            });
+            if (slantPlate) rimCutter.applyMatrix4(plateShearMatrix);
+            rimCutter.translate(0, 0, textZStart);
+            cutterParts.push(prepareCsgGeometry(rimCutter));
+            rimCutter.dispose();
+          }
+        }
+
+        let finalTextGeo;
+        if (textParts.length > 0) {
+          // Union letters + rim into one clean solid (they may touch or overlap when padding is small)
+          const solids = textParts.map(g => toManifold(g));
+          textParts.forEach(g => g.dispose());
+          const textSolid = solids.length === 1 ? solids[0] : Manifold.union(solids);
+          finalTextGeo = fromManifold(textSolid);
+          if (textSolid !== solids[0]) textSolid.delete();
+          solids.forEach(m => m.delete());
+        } else {
+          // Placeholder so the scene mesh is valid; excluded from exports via exportHasText
+          finalTextGeo = prepareCsgGeometry(new THREE.BoxGeometry(0.01, 0.01, 0.01));
+        }
+
+        // 7b. Accent face layer panel: the inset outline, from faceSplitZ to the plate top
+        if (faceT > 0) {
+          const rawFace = new THREE.ExtrudeGeometry(faceShape, {
+            depth: faceT,
+            bevelEnabled: false,
+            curveSegments: 24
+          });
+          if (slantPlate) rawFace.applyMatrix4(plateShearMatrix);
+          rawFace.translate(0, 0, faceSplitZ);
+          faceSolid = toManifold(rawFace);
+          rawFace.dispose();
+        }
+
+        // 8. If Flush Multi-Color Mode, subtract matching text pockets so 3MF solids never overlap.
+        // The pocket spans [textZStart, top]; with a face layer it may cut the face only, or both parts.
+        if (state.textMode === 'flush' && cutterParts.length > 0) {
+          const cutterGeo = mergeGeometries(cutterParts, false);
+          cutterParts.forEach(g => g.dispose());
+          const EPS = 0.01;
+
+          // Body: always cut (the border wall rises to the top, and the rim/letters may cross it).
+          // If the pocket floor sits exactly on the face recess floor, lift the body cutter's floor a
+          // hair so it isn't coplanar with the recess floor; only the border wall is affected there.
+          let bodyCutterGeo = cutterGeo;
+          if (faceT > 0 && Math.abs(textZStart - faceSplitZ) < EPS) {
+            bodyCutterGeo = cutterGeo.clone();
+            const pos = bodyCutterGeo.attributes.position;
+            for (let i = 0; i < pos.count; i++) {
+              if (pos.getZ(i) < textZStart + 1e-4) pos.setZ(i, faceSplitZ + 0.02);
+            }
+            pos.needsUpdate = true;
+          }
+          baseSolid = manifoldSubtract(baseSolid, bodyCutterGeo);
+          if (bodyCutterGeo !== cutterGeo) bodyCutterGeo.dispose();
+
+          // Face: if the pocket goes all the way through the slab, drop the cutter's floor below the
+          // slab so the two never share a coplanar face
+          if (faceSolid) {
+            const faceCutterGeo = cutterGeo.clone();
+            if (textZStart <= faceSplitZ + EPS) {
+              const pos = faceCutterGeo.attributes.position;
+              for (let i = 0; i < pos.count; i++) {
+                if (pos.getZ(i) < textZStart + 1e-4) pos.setZ(i, faceSplitZ - 0.5);
+              }
+              pos.needsUpdate = true;
+            }
+            faceSolid = manifoldSubtract(faceSolid, faceCutterGeo);
+            faceCutterGeo.dispose();
+          }
+          cutterGeo.dispose();
+        }
+
+        const rawFinalBaseGeo = fromManifold(baseSolid);
+        const rawFinalFaceGeo = faceSolid ? fromManifold(faceSolid) : null;
+        baseSolid.delete();
+        if (faceSolid) faceSolid.delete();
+
+        let faceCheck = null;
+        if (rawFinalFaceGeo) {
+          faceCheck = cleanAndVerifyManifoldGeometry(rawFinalFaceGeo);
+          rawFinalFaceGeo.dispose();
+        }
+
+        // 9. Run Manifold Verification, Degenerate Triangle Pruning & Vertex Welding
+        const baseCheck = cleanAndVerifyManifoldGeometry(rawFinalBaseGeo);
+        rawFinalBaseGeo.dispose();
+
+        const textCheck = cleanAndVerifyManifoldGeometry(finalTextGeo);
+        finalTextGeo.dispose();
+
+        // 10. Update Scene Meshes & Export Buffers with Identical Repaired Manifold Meshes
+        if (exportBaseGeometry) exportBaseGeometry.dispose();
+        if (exportTextGeometry) exportTextGeometry.dispose();
+
+        exportBaseGeometry = baseCheck.geometry;
+        exportTextGeometry = textCheck.geometry;
+        exportHasText = textParts.length > 0; // false => text geometry is only a placeholder
+
+        baseMesh.geometry.dispose();
+        baseMesh.geometry = exportBaseGeometry;
+
+        textMesh.geometry.dispose();
+        textMesh.geometry = exportTextGeometry;
+        textMesh.visible = exportHasText;
+
+        if (exportFaceGeometry) exportFaceGeometry.dispose();
+        exportFaceGeometry = faceCheck ? faceCheck.geometry : null;
+        faceMesh.geometry = exportFaceGeometry || new THREE.BufferGeometry();
+        faceMesh.visible = !!exportFaceGeometry;
+
+        const totalThickness = state.textMode === 'raised'
+          ? Number((effectiveBaseThick + state.textHeight).toFixed(2))
+          : effectiveBaseThick;
+
+        computedStats = {
+          plateWidth,
+          plateHeight,
+          totalThickness,
+          effectiveBaseThickness: effectiveBaseThick,
+          magCount,
+          magPositions,
+          cavityZMin: Number(cavityZMin.toFixed(2)),
+          cavityZMax: Number(cavityZMax.toFixed(2)),
+          faceSplitZ: faceT > 0 ? faceSplitZ : null,
+          wasClamped
+        };
+
+        updateReadoutsAndVisuals();
+
+        const triCount = baseCheck.triCount + textCheck.triCount + (faceCheck ? faceCheck.triCount : 0);
+        const fullyManifold = baseCheck.isWatertight && textCheck.isWatertight &&
+          (!faceCheck || faceCheck.isWatertight);
+        statusDot.className = fullyManifold
+          ? 'w-2 h-2 rounded-full bg-emerald-400'
+          : 'w-2 h-2 rounded-full bg-amber-400';
+        statusText.textContent = fullyManifold
+          ? 'Watertight Manifold'
+          // Should not happen with Manifold booleans; reported so a bad build is visible
+          : `Open edges: ${baseCheck.boundaryEdges + textCheck.boundaryEdges + (faceCheck ? faceCheck.boundaryEdges : 0)} edges`;
+        document.getElementById('polyCountText').textContent = `${triCount.toLocaleString()} tris`;
+
+      } catch (err) {
+        console.error('CSG Build Error:', err);
+        statusDot.className = 'w-2 h-2 rounded-full bg-rose-500';
+        statusText.textContent = 'Geometry Error';
+      }
+    }
+
+    // =========================================================================
+    // 6. GHOST MAGNETS, SLICER PAUSE HEIGHTS & UI SYNCHRONIZATION
+    // =========================================================================
+    function updateReadoutsAndVisuals() {
+      // Update Ghost Magnet Preview Meshes inside cavities
+      while (ghostMagnetsGroup.children.length > 0) {
+        const child = ghostMagnetsGroup.children[0];
+        child.geometry.dispose();
+        ghostMagnetsGroup.remove(child);
+      }
+
+      if (state.enableMagnets) {
+        const magThick = state.magnetShape === 'cylinder' ? state.magThickCyl : state.magThickRect;
+        // Embedded magnets rest on the pocket floor; inserted magnets are pressed up against the pocket roof
+        const zCenter = state.magnetMount === 'inserted'
+          ? computedStats.cavityZMax - magThick / 2
+          : state.magFloor + magThick / 2;
+
+        for (const mx of computedStats.magPositions) {
+          let gGeo;
+          if (state.magnetShape === 'cylinder') {
+            gGeo = new THREE.CylinderGeometry(state.magDiam / 2, state.magDiam / 2, magThick, 32);
+            gGeo.rotateX(Math.PI / 2);
+          } else {
+            gGeo = new THREE.BoxGeometry(state.magLen, state.magWid, magThick);
+          }
+          const mMesh = new THREE.Mesh(gGeo, ghostMagnetMaterial);
+          mMesh.position.set(mx, 0, zCenter);
+          ghostMagnetsGroup.add(mMesh);
+        }
+      }
+
+      // Update X-Ray Transparency & Ghost Magnets Visibility
+      baseMaterial.transparent = state.xrayMode;
+      baseMaterial.opacity = state.xrayMode ? 0.32 : 1.0;
+      baseMaterial.depthWrite = !state.xrayMode;
+      baseMaterial.side = state.sliceZPercent < 100 ? THREE.DoubleSide : THREE.FrontSide;
+      textMaterial.side = state.sliceZPercent < 100 ? THREE.DoubleSide : THREE.FrontSide;
+      // The face layer is part of the plate, so it follows the plate's X-ray and slice settings
+      faceMaterial.transparent = state.xrayMode;
+      faceMaterial.opacity = state.xrayMode ? 0.32 : 1.0;
+      faceMaterial.depthWrite = !state.xrayMode;
+      faceMaterial.side = baseMaterial.side;
+      baseMaterial.needsUpdate = true;
+      textMaterial.needsUpdate = true;
+      faceMaterial.needsUpdate = true;
+
+      // Rear-inserted magnets are visible from below, so always preview them in that mode
+      ghostMagnetsGroup.visible = state.enableMagnets &&
+        (state.xrayMode || state.sliceZPercent < 100 || state.magnetMount === 'inserted');
+
+      // Update Wireframe Mode
+      baseMaterial.wireframe = state.wireframeMode;
+      textMaterial.wireframe = state.wireframeMode;
+      faceMaterial.wireframe = state.wireframeMode;
+
+      // Update Z-Slice Clipping Plane
+      const maxZ = computedStats.totalThickness + 0.5;
+      const sliceZHeight = (state.sliceZPercent / 100) * maxZ;
+      clipPlane.constant = sliceZHeight;
+
+      // Update Slider Readout Badges
+      document.getElementById('fontSizeVal').textContent = `${state.fontSize.toFixed(1)} mm`;
+      document.getElementById('letterSpacingVal').textContent = `${state.letterSpacing.toFixed(1)} mm`;
+      document.getElementById('italicSlantVal').textContent = state.italicSlant > 0 ? `${state.italicSlant}°` : 'Off';
+      const slantPlateBox = document.getElementById('slantPlate');
+      slantPlateBox.disabled = !(state.italicSlant > 0);
+      slantPlateBox.parentElement.classList.toggle('opacity-40', !(state.italicSlant > 0));
+      document.getElementById('textHeightVal').textContent = `${state.textHeight.toFixed(1)} mm`;
+      document.getElementById('padXVal').textContent = `${state.padX.toFixed(1)} mm`;
+      document.getElementById('padYVal').textContent = `${state.padY.toFixed(1)} mm`;
+      document.getElementById('cornerRadiusVal').textContent = `${state.cornerRadius.toFixed(1)} mm`;
+      document.getElementById('baseThicknessVal').textContent = `${computedStats.effectiveBaseThickness.toFixed(1)} mm`;
+
+      document.getElementById('magDiamVal').textContent = `${state.magDiam.toFixed(1)} mm`;
+      document.getElementById('magThickCylVal').textContent = `${state.magThickCyl.toFixed(1)} mm`;
+      document.getElementById('magLenVal').textContent = `${state.magLen.toFixed(1)} mm`;
+      document.getElementById('magWidVal').textContent = `${state.magWid.toFixed(1)} mm`;
+      document.getElementById('magThickRectVal').textContent = `${state.magThickRect.toFixed(1)} mm`;
+      document.getElementById('magTolVal').textContent = `+${state.magTol.toFixed(2)} mm`;
+      document.getElementById('magFloorVal').textContent = `${state.magFloor.toFixed(1)} mm`;
+      document.getElementById('faceThicknessVal').textContent = `${state.faceThickness.toFixed(1)} mm`;
+      document.getElementById('faceBorderVal').textContent = `${state.faceBorder.toFixed(1)} mm`;
+
+      document.getElementById('magCountDisplay').textContent = state.autoMagCount
+        ? `Auto (${computedStats.magCount})`
+        : `${computedStats.magCount}× Manual`;
+      document.getElementById('magCountSlider').value = computedStats.magCount;
+
+      document.getElementById('thicknessWarning').classList.toggle('hidden', !computedStats.wasClamped);
+
+      document.getElementById('sliceZVal').textContent = state.sliceZPercent === 100
+        ? '100% (Full)'
+        : `${state.sliceZPercent}% (Z=${sliceZHeight.toFixed(1)}mm)`;
+
+      // Overall Dimensions Badge
+      document.getElementById('totalDimsBadge').textContent =
+        `${computedStats.plateWidth.toFixed(1)} × ${computedStats.plateHeight.toFixed(1)} × ${computedStats.totalThickness.toFixed(1)} mm`;
+
+      // Slicer Pause Layer Guide (0.2mm standard layer height)
+      const pauseList = document.getElementById('pauseGuideList');
+      const lines = [];
+      // Slicers pause BEFORE the given layer prints, so name the first layer above each feature.
+      // Layer n (1-based) has its top at n × 0.2 mm.
+      if (state.enableMagnets && state.magnetMount === 'inserted') {
+        const how = state.magRetention === 'glued' ? 'glue' : 'press';
+        lines.push(`• No pause needed: ${how} magnets into the rear pockets after printing`);
+      } else if (state.enableMagnets) {
+        const roofLayer = Math.round(computedStats.cavityZMax / 0.2) + 1;
+        lines.push(`• Insert Magnets: Add Pause before Layer ${roofLayer} (Z = ${(roofLayer * 0.2).toFixed(2)} mm)`);
+      } else {
+        lines.push('• No pause needed');
+      }
+      if (state.colorChangeMode === 'auto') {
+        // AMS / tool changer: colours come from the per-part filaments in the .3MF, no pauses
+        const parts = state.enableFaceLayer ? 'Base, Face & Text' : 'Base & Text';
+        lines.push(`• Colours: assign ${parts} filaments; AMS changes them automatically`);
+      } else {
+        // Single filament: every colour change is a pause before the first layer of the new colour.
+        // A whole layer changes colour at once, so only colour boundaries that are horizontal work.
+        const layerOf = (z) => Math.round(z / 0.2) + 1;
+        const at = (n) => `Layer ${n} (Z = ${(n * 0.2).toFixed(2)} mm)`;
+        if (state.textMode === 'flush') {
+          lines.push(`• Flush inlay can't be done with manual swaps (text and plate share layers): use Raised text`);
+        } else {
+          if (state.enableFaceLayer && computedStats.faceSplitZ != null) {
+            lines.push(`• Face Colour: Change filament before ${at(layerOf(computedStats.faceSplitZ))}`);
+          }
+          const textLayer = layerOf(computedStats.effectiveBaseThickness);
+          lines.push(state.enableFaceLayer
+            ? `• Text Colour: Change back to Base filament before ${at(textLayer)}`
+            : `• Text Colour: Change filament before ${at(textLayer)}`);
+          if (state.enableFaceLayer) {
+            lines.push('• Note: the Edge Border prints in the face colour too (whole layers change)');
+          }
+        }
+      }
+      pauseList.innerHTML = lines.map(l => `<div>${l}</div>`).join('');
+
+      // Bottom Magnet Legend Pill
+      const legendBadge = document.getElementById('magnetLegendBadge');
+      const legendText = document.getElementById('magnetLegendText');
+      if (!state.enableMagnets) {
+        legendBadge.classList.add('opacity-40');
+        legendText.textContent = 'Magnets Disabled';
+      } else {
+        legendBadge.classList.remove('opacity-40');
+        if (state.magnetShape === 'cylinder') {
+          legendText.textContent = `${computedStats.magCount}× Ø${state.magDiam.toFixed(1)}×${state.magThickCyl.toFixed(1)}mm Discs`;
+        } else {
+          legendText.textContent = `${computedStats.magCount}× ${state.magLen.toFixed(1)}×${state.magWid.toFixed(1)}×${state.magThickRect.toFixed(1)}mm Bars`;
+        }
+        legendText.textContent += state.magnetMount === 'inserted'
+          ? (state.magRetention === 'glued' ? ' · Rear (Glued)' : ' · Rear (Press)')
+          : ' · Embedded';
+      }
+    }
+
+    // =========================================================================
+    // 7. BINARY STL & MULTI-COLOR 3MF EXPORT ENGINE
+    // =========================================================================
+    function geometryToBinarySTL(geometries) {
+      const geoList = Array.isArray(geometries) ? geometries : [geometries];
+      let totalTriangles = 0;
+
+      const prepared = geoList.map(g => {
+        const nonIdx = g.index ? g.toNonIndexed() : g.clone();
+        nonIdx.computeVertexNormals();
+        totalTriangles += Math.floor(nonIdx.attributes.position.count / 3);
+        return nonIdx;
+      });
+
+      const bufferLength = 84 + totalTriangles * 50;
+      const arrayBuffer = new ArrayBuffer(bufferLength);
+      const view = new DataView(arrayBuffer);
+
+      const header = 'MagLabel3D Watertight Binary STL';
+      for (let i = 0; i < 80; i++) {
+        view.setUint8(i, i < header.length ? header.charCodeAt(i) : 0);
+      }
+      view.setUint32(80, totalTriangles, true);
+
+      let offset = 84;
+      const vA = new THREE.Vector3();
+      const vB = new THREE.Vector3();
+      const vC = new THREE.Vector3();
+      const cb = new THREE.Vector3();
+      const ab = new THREE.Vector3();
+
+      for (const geo of prepared) {
+        const pos = geo.attributes.position;
+        for (let i = 0; i < pos.count; i += 3) {
+          vA.fromBufferAttribute(pos, i);
+          vB.fromBufferAttribute(pos, i + 1);
+          vC.fromBufferAttribute(pos, i + 2);
+
+          cb.subVectors(vC, vB);
+          ab.subVectors(vA, vB);
+          cb.cross(ab).normalize();
+
+          view.setFloat32(offset, cb.x || 0, true); offset += 4;
+          view.setFloat32(offset, cb.y || 0, true); offset += 4;
+          view.setFloat32(offset, cb.z || 0, true); offset += 4;
+
+          view.setFloat32(offset, vA.x, true); offset += 4;
+          view.setFloat32(offset, vA.y, true); offset += 4;
+          view.setFloat32(offset, vA.z, true); offset += 4;
+
+          view.setFloat32(offset, vB.x, true); offset += 4;
+          view.setFloat32(offset, vB.y, true); offset += 4;
+          view.setFloat32(offset, vB.z, true); offset += 4;
+
+          view.setFloat32(offset, vC.x, true); offset += 4;
+          view.setFloat32(offset, vC.y, true); offset += 4;
+          view.setFloat32(offset, vC.z, true); offset += 4;
+
+          view.setUint16(offset, 0, true); offset += 2;
+        }
+        geo.dispose();
+      }
+
+      return new Blob([arrayBuffer], { type: 'application/octet-stream' });
+    }
+
+    /**
+     * Generates a spec-compliant Multi-Color .3MF archive (OPC ZIP package)
+     * with <basematerials> color swatches and distinct Base Plate & Text <object> meshes.
+     */
+    async function exportMultiColor3MF() {
+      if (!exportBaseGeometry || !exportTextGeometry) return;
+
+      const zip = new window.JSZip();
+
+      const contentTypesXml = `<?xml version="1.0" encoding="UTF-8"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/>
+</Types>`;
+
+      const relsXml = `<?xml version="1.0" encoding="UTF-8"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/>
+</Relationships>`;
+
+      const serializeMeshXml = (geo) => {
+        // Weld on position only: per-face normals/uvs would otherwise stop mergeVertices
+        // from merging coincident vertices and produce a non-manifold 3MF mesh.
+        const posOnly = new THREE.BufferGeometry();
+        posOnly.setAttribute('position', geo.attributes.position.clone());
+        const indexed = mergeVertices(posOnly, 1e-4);
+        posOnly.dispose();
+        const pos = indexed.attributes.position;
+        const idx = indexed.index;
+
+        let vXml = '';
+        for (let i = 0; i < pos.count; i++) {
+          vXml += `          <vertex x="${pos.getX(i).toFixed(4)}" y="${pos.getY(i).toFixed(4)}" z="${pos.getZ(i).toFixed(4)}"/>\n`;
+        }
+
+        let tXml = '';
+        for (let i = 0; i < idx.count; i += 3) {
+          const a = idx.getX(i), b = idx.getX(i + 1), c = idx.getX(i + 2);
+          if (a === b || b === c || a === c) continue; // 3MF forbids degenerate triangles
+          tXml += `          <triangle v1="${a}" v2="${b}" v3="${c}"/>\n`;
+        }
+
+        indexed.dispose();
+        return { vXml, tXml };
+      };
+
+      const baseSerialized = serializeMeshXml(exportBaseGeometry);
+      const textSerialized = exportHasText ? serializeMeshXml(exportTextGeometry) : null;
+      const faceSerialized = exportFaceGeometry ? serializeMeshXml(exportFaceGeometry) : null;
+      const faceHex = state.faceColor.toUpperCase();
+
+      const baseHex = state.baseColor.toUpperCase();
+      const textHex = state.textColor.toUpperCase();
+
+      const modelXml = `<?xml version="1.0" encoding="UTF-8"?>
+<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">
+  <metadata name="Title">MagLabel 3D Parametric Magnet Label</metadata>
+  <metadata name="Application">MagLabel 3D Studio</metadata>
+  <resources>
+    <basematerials id="1">
+      <base name="Base Plate" displaycolor="${baseHex}FF"/>
+      <base name="Label Text" displaycolor="${textHex}FF"/>
+      <base name="Face Layer" displaycolor="${faceHex}FF"/>
+    </basematerials>
+    <object id="2" name="Base_Plate" type="model" pid="1" pindex="0">
+      <mesh>
+        <vertices>
+${baseSerialized.vXml}        </vertices>
+        <triangles>
+${baseSerialized.tXml}        </triangles>
+      </mesh>
+    </object>${textSerialized ? `
+    <object id="3" name="Label_Text" type="model" pid="1" pindex="1">
+      <mesh>
+        <vertices>
+${textSerialized.vXml}        </vertices>
+        <triangles>
+${textSerialized.tXml}        </triangles>
+      </mesh>
+    </object>` : ''}${faceSerialized ? `
+    <object id="5" name="Face_Layer" type="model" pid="1" pindex="2">
+      <mesh>
+        <vertices>
+${faceSerialized.vXml}        </vertices>
+        <triangles>
+${faceSerialized.tXml}        </triangles>
+      </mesh>
+    </object>` : ''}
+    <object id="4" name="MagLabel_Assembly" type="model">
+      <components>
+        <component objectid="2"/>${faceSerialized ? `
+        <component objectid="5"/>` : ''}${textSerialized ? `
+        <component objectid="3"/>` : ''}
+      </components>
+    </object>
+  </resources>
+  <build>
+    <item objectid="4"/>
+  </build>
+</model>`;
+
+      zip.file('[Content_Types].xml', contentTypesXml);
+      zip.folder('_rels').file('.rels', relsXml);
+      zip.folder('3D').file('3dmodel.model', modelXml);
+
+      const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
+      triggerDownload(blob, `${sanitizeFilename(state.text)}_multicolor.3mf`);
+      showToast('Exported .3MF — assign a filament to each part in your slicer');
+    }
+
+    function sanitizeFilename(str) {
+      const cleaned = (str || 'maglabel')
+        .trim()
+        .replace(/[^a-zA-Z0-9_-]+/g, '_')
+        .replace(/^_+|_+$/g, '');
+      return cleaned.slice(0, 32) || 'maglabel';
+    }
+
+    function triggerDownload(blob, filename) {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    let toastTimer = null;
+    function showToast(message) {
+      const banner = document.getElementById('toastBanner');
+      const msgEl = document.getElementById('toastMessage');
+      msgEl.textContent = message;
+      banner.classList.remove('translate-y-6', 'opacity-0');
+      banner.classList.add('translate-y-0', 'opacity-100');
+
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        banner.classList.add('translate-y-6', 'opacity-0');
+        banner.classList.remove('translate-y-0', 'opacity-100');
+      }, 3200);
+    }
+
+    // =========================================================================
+    // 8. UI EVENT BINDINGS & DEBOUNCED REBUILD PIPELINE
+    // =========================================================================
+    let rebuildTimeout = null;
+    function scheduleRebuild(delayMs = 55) {
+      clearTimeout(rebuildTimeout);
+      rebuildTimeout = setTimeout(() => rebuildLabelGeometry(), delayMs);
+    }
+
+    function initUI() {
+      // Populate Google Fonts Select
+      const fontSelect = document.getElementById('fontSelect');
+      GOOGLE_FONTS.forEach((f, idx) => {
+        const opt = document.createElement('option');
+        opt.value = String(idx);
+        opt.textContent = f.name;
+        fontSelect.appendChild(opt);
+      });
+
+      function removeCustomFontOption() {
+        fontSelect.querySelector('option[value="custom"]')?.remove();
+      }
+
+      fontSelect.addEventListener('change', async (e) => {
+        const idx = parseInt(e.target.value, 10);
+        if (!Number.isNaN(idx)) {
+          removeCustomFontOption();
+          state.fontIndex = idx;
+          state.customFontName = null;
+          const loaded = await loadFontByIndex(idx);
+          // null = superseded by a newer choice, or failed with no fallback (keep current model)
+          if (!loaded) return;
+          rebuildLabelGeometry();
+        }
+      });
+
+      // Custom .TTF / .OTF Font Upload
+      document.getElementById('customFontInput').addEventListener('change', async (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        const requestId = ++fontRequestId; // cancels any pending Google-font fetch
+        try {
+          setFontStatus('loading', 'Parsing font...');
+          const buf = await file.arrayBuffer();
+          const parsed = window.opentype.parse(buf);
+          if (requestId !== fontRequestId) return;
+          activeFont = parsed;
+          state.customFontName = file.name;
+          removeCustomFontOption();
+          const opt = document.createElement('option');
+          opt.value = 'custom';
+          opt.textContent = `Custom: ${file.name}`;
+          fontSelect.appendChild(opt);
+          fontSelect.value = 'custom';
+          setFontStatus('ready', file.name.slice(0, 14));
+          rebuildLabelGeometry();
+          showToast(`Loaded custom font: ${file.name}`);
+        } catch (err) {
+          setFontStatus('error', 'Invalid font');
+          showToast('Could not parse font file. Use valid .TTF or .OTF.');
+        } finally {
+          e.target.value = ''; // allow re-uploading the same file
+        }
+      });
+
+      // Text Input
+      document.getElementById('labelText').addEventListener('input', (e) => {
+        state.text = e.target.value;
+        scheduleRebuild(45);
+      });
+
+      // Text Geometry Mode Buttons (Raised vs Flush)
+      document.querySelectorAll('.text-mode-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.textMode = btn.dataset.textMode;
+          syncTextModeUI();
+          rebuildLabelGeometry();
+        });
+      });
+
+      function syncTextModeUI() {
+          const mode = state.textMode;
+          document.querySelectorAll('.text-mode-btn').forEach(b => {
+            b.setAttribute('aria-pressed', String(b.dataset.textMode === mode));
+            const active = b.dataset.textMode === mode;
+            b.className = active
+              ? 'text-mode-btn py-1.5 px-2 rounded-md text-[11px] font-medium transition bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+              : 'text-mode-btn py-1.5 px-2 rounded-md text-[11px] font-medium transition text-slate-400 hover:text-slate-200 border border-transparent';
+          });
+
+          document.getElementById('textHeightLabel').textContent =
+            mode === 'raised' ? 'Raised Text Height' : 'Flush Inlay Depth';
+          document.getElementById('textModeHint').textContent =
+            mode === 'raised'
+              ? 'Text extrudes above the base plate—ideal for single-extruder filament swaps or raised multi-color 3MF.'
+              : 'Text sits flush inside recessed base pockets—prints completely flat with AMS/MMU multi-material.';
+      }
+
+      // Range Sliders Helper
+      const bindRange = (id, stateKey, rebuild = true) => {
+        const el = document.getElementById(id);
+        el.addEventListener('input', (e) => {
+          state[stateKey] = parseFloat(e.target.value);
+          if (rebuild) {
+            scheduleRebuild(40);
+          } else {
+            updateReadoutsAndVisuals();
+          }
+        });
+      };
+
+      bindRange('fontSize', 'fontSize');
+      bindRange('letterSpacing', 'letterSpacing');
+      bindRange('italicSlant', 'italicSlant');
+      document.getElementById('slantPlate').addEventListener('change', (e) => {
+        state.slantPlate = e.target.checked;
+        rebuildLabelGeometry();
+      });
+      bindRange('textHeight', 'textHeight');
+      bindRange('padX', 'padX');
+      bindRange('padY', 'padY');
+      bindRange('cornerRadius', 'cornerRadius');
+      bindRange('baseThickness', 'baseThickness');
+      bindRange('magDiam', 'magDiam');
+      bindRange('magThickCyl', 'magThickCyl');
+      bindRange('magLen', 'magLen');
+      bindRange('magWid', 'magWid');
+      bindRange('magThickRect', 'magThickRect');
+      bindRange('magTol', 'magTol');
+      bindRange('magFloor', 'magFloor');
+      bindRange('sliceZ', 'sliceZPercent', false);
+
+      // Raised Rim Toggle
+      document.getElementById('enableRim').addEventListener('change', (e) => {
+        state.enableRim = e.target.checked;
+        rebuildLabelGeometry();
+      });
+
+      // Enable Magnets Toggle
+      function syncMagnetsUI() {
+        const body = document.getElementById('magnetControlsBody');
+        body.classList.toggle('opacity-40', !state.enableMagnets);
+        body.classList.toggle('pointer-events-none', !state.enableMagnets);
+        body.inert = !state.enableMagnets; // also block keyboard access to hidden values
+      }
+
+      document.getElementById('enableMagnets').addEventListener('change', (e) => {
+        state.enableMagnets = e.target.checked;
+        syncMagnetsUI();
+        rebuildLabelGeometry();
+      });
+
+      // Magnet Shape Toggle (Cylinder vs Rectangle)
+      function syncShapeUI() {
+        const shape = state.magnetShape;
+        document.querySelectorAll('.mag-shape-btn').forEach(b => {
+          const active = b.dataset.magShape === shape;
+          b.setAttribute('aria-pressed', String(active));
+          b.className = active
+            ? 'mag-shape-btn py-1.5 px-2 rounded-md text-[11px] font-medium transition bg-amber-500/20 text-amber-300 border border-amber-500/40 flex items-center justify-center gap-1.5'
+            : 'mag-shape-btn py-1.5 px-2 rounded-md text-[11px] font-medium transition text-slate-400 hover:text-slate-200 border border-transparent flex items-center justify-center gap-1.5';
+        });
+        document.getElementById('cylinderDims').classList.toggle('hidden', shape !== 'cylinder');
+        document.getElementById('rectDims').classList.toggle('hidden', shape !== 'rectangle');
+      }
+
+      document.querySelectorAll('.mag-shape-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.magnetShape = btn.dataset.magShape;
+          syncShapeUI();
+          rebuildLabelGeometry();
+        });
+      });
+
+      // Magnet Mounting Toggle (Embedded vs Inserted from Back)
+      function syncMountUI() {
+        const inserted = state.magnetMount === 'inserted';
+        document.querySelectorAll('.mag-mount-btn').forEach(b => {
+          const active = b.dataset.magMount === state.magnetMount;
+          b.setAttribute('aria-pressed', String(active));
+          b.className = active
+            ? 'mag-mount-btn py-1.5 px-2 rounded-md text-[11px] font-medium transition bg-amber-500/20 text-amber-300 border border-amber-500/40'
+            : 'mag-mount-btn py-1.5 px-2 rounded-md text-[11px] font-medium transition text-slate-400 hover:text-slate-200 border border-transparent';
+        });
+        document.getElementById('magMountHint').textContent = inserted
+          ? 'Pockets open on the back of the label: print without pausing, then press-fit or glue the magnets in from behind.'
+          : 'Magnets are sealed inside the plate: the print pauses so you can drop them in before the roof is bridged.';
+        document.getElementById('magnetModeSubtitle').textContent = inserted
+          ? 'Open rear pockets, magnets added after printing'
+          : 'Fully enclosed cavities bridged mid-print';
+        // Bottom Floor has no meaning when the pocket opens at the back face
+        const floorGroup = document.getElementById('magFloorGroup');
+        floorGroup.classList.toggle('opacity-40', inserted);
+        floorGroup.inert = inserted;
+        // Press fit / glued choice only applies to rear-inserted magnets
+        document.getElementById('magRetentionGroup').classList.toggle('hidden', !inserted);
+        syncRetentionUI();
+      }
+
+      function syncRetentionUI() {
+        document.querySelectorAll('.mag-retention-btn').forEach(b => {
+          const active = b.dataset.magRetention === state.magRetention;
+          b.setAttribute('aria-pressed', String(active));
+          b.className = active
+            ? 'mag-retention-btn py-1.5 px-2 rounded-md text-[11px] font-medium transition bg-amber-500/20 text-amber-300 border border-amber-500/40'
+            : 'mag-retention-btn py-1.5 px-2 rounded-md text-[11px] font-medium transition text-slate-400 hover:text-slate-200 border border-transparent';
+        });
+        document.getElementById('magRetentionHint').textContent = state.magRetention === 'press'
+          ? `Tight pockets (+${TOLERANCE_PRESETS.press.toFixed(2)} mm): push magnets in, e.g. with a vise or flat tool. Raise Fit Tolerance slightly if your printer runs tight.`
+          : `Loose pockets (+${TOLERANCE_PRESETS.glued.toFixed(2)} mm) leave room for CA glue or epoxy; magnets slide in freely.`;
+      }
+
+      // Load the tolerance preset for the current mounting/retention choice into the slider
+      function applyTolerancePreset() {
+        state.magTol = state.magnetMount === 'inserted'
+          ? TOLERANCE_PRESETS[state.magRetention]
+          : TOLERANCE_PRESETS.embedded;
+        document.getElementById('magTol').value = state.magTol;
+      }
+
+      document.querySelectorAll('.mag-mount-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          if (state.magnetMount === btn.dataset.magMount) return; // keep any manual tolerance tweak
+          state.magnetMount = btn.dataset.magMount;
+          applyTolerancePreset();
+          syncMountUI();
+          rebuildLabelGeometry();
+        });
+      });
+
+      document.querySelectorAll('.mag-retention-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          if (state.magRetention === btn.dataset.magRetention) return;
+          state.magRetention = btn.dataset.magRetention;
+          applyTolerancePreset();
+          syncRetentionUI();
+          rebuildLabelGeometry();
+        });
+      });
+
+      // Auto Magnet Count Toggle & Manual Slider
+      const autoMagCheck = document.getElementById('autoMagCount');
+      const magCountSlider = document.getElementById('magCountSlider');
+
+      function syncAutoCountUI() {
+        magCountSlider.disabled = state.autoMagCount;
+        magCountSlider.classList.toggle('opacity-40', state.autoMagCount);
+        magCountSlider.value = state.manualMagCount;
+      }
+
+      autoMagCheck.addEventListener('change', (e) => {
+        state.autoMagCount = e.target.checked;
+        syncAutoCountUI();
+        rebuildLabelGeometry();
+      });
+
+      magCountSlider.addEventListener('input', (e) => {
+        state.manualMagCount = parseInt(e.target.value, 10);
+        scheduleRebuild(35);
+      });
+
+      // Two-Color Pickers & Swatches
+      const basePicker = document.getElementById('baseColorPicker');
+      const textPicker = document.getElementById('textColorPicker');
+
+      const applyBaseColor = (hex) => {
+        state.baseColor = hex;
+        basePicker.value = hex;
+        baseMaterial.color.set(hex);
+        if (state.enableFaceLayer) applyTextColor(hex); // text follows base while Accent Face is on
+      };
+
+      const applyTextColor = (hex) => {
+        state.textColor = hex;
+        textPicker.value = hex;
+        textMaterial.color.set(hex);
+      };
+
+      const facePicker = document.getElementById('faceColorPicker');
+      const applyFaceColor = (hex) => {
+        state.faceColor = hex;
+        facePicker.value = hex;
+        faceMaterial.color.set(hex);
+      };
+      facePicker.addEventListener('input', (e) => applyFaceColor(e.target.value));
+
+      basePicker.addEventListener('input', (e) => applyBaseColor(e.target.value));
+      textPicker.addEventListener('input', (e) => applyTextColor(e.target.value));
+
+      const baseSwatchesEl = document.getElementById('baseSwatches');
+      const textSwatchesEl = document.getElementById('textSwatches');
+
+      FILAMENT_SWATCHES.forEach(hex => {
+        const bBtn = document.createElement('button');
+        bBtn.type = 'button';
+        bBtn.className = 'w-4 h-4 rounded-full border border-white/25 hover:scale-110 transition';
+        bBtn.style.backgroundColor = hex;
+        bBtn.title = bBtn.ariaLabel = `Base filament ${hex}`;
+        bBtn.addEventListener('click', () => applyBaseColor(hex));
+        baseSwatchesEl.appendChild(bBtn);
+
+        const tBtn = document.createElement('button');
+        tBtn.type = 'button';
+        tBtn.className = 'w-4 h-4 rounded-full border border-white/25 hover:scale-110 transition';
+        tBtn.style.backgroundColor = hex;
+        tBtn.title = tBtn.ariaLabel = `Text filament ${hex}`;
+        tBtn.addEventListener('click', () => applyTextColor(hex));
+        textSwatchesEl.appendChild(tBtn);
+
+        const fBtn = document.createElement('button');
+        fBtn.type = 'button';
+        fBtn.className = 'w-4 h-4 rounded-full border border-white/25 hover:scale-110 transition';
+        fBtn.style.backgroundColor = hex;
+        fBtn.title = fBtn.ariaLabel = `Face filament ${hex}`;
+        fBtn.addEventListener('click', () => applyFaceColor(hex));
+        document.getElementById('faceSwatches').appendChild(fBtn);
+      });
+
+      // Accent Face Layer
+      let textColorBeforeLink = null; // text colour to restore when Accent Face is turned off
+      function syncFaceUI() {
+        // While Accent Face is on, the text colour is locked to the base colour
+        const textPickerBox = textPicker.closest('.p-2');
+        textPickerBox.classList.toggle('opacity-50', state.enableFaceLayer);
+        textPickerBox.inert = state.enableFaceLayer;
+        document.getElementById('textColorLinkedNote').classList.toggle('hidden', !state.enableFaceLayer);
+        document.getElementById('enableFaceLayer').checked = state.enableFaceLayer;
+        document.getElementById('faceLayerBody').classList.toggle('hidden', !state.enableFaceLayer);
+        document.getElementById('faceThickness').value = state.faceThickness;
+        document.getElementById('faceBorder').value = state.faceBorder;
+        document.getElementById('exportFaceStlBtn').classList.toggle('hidden', !state.enableFaceLayer);
+      }
+      document.getElementById('enableFaceLayer').addEventListener('change', (e) => {
+        state.enableFaceLayer = e.target.checked;
+        if (state.enableFaceLayer) {
+          textColorBeforeLink = state.textColor;
+          applyTextColor(state.baseColor);
+        } else if (textColorBeforeLink) {
+          applyTextColor(textColorBeforeLink);
+          textColorBeforeLink = null;
+        }
+        syncFaceUI();
+        rebuildLabelGeometry();
+      });
+      bindRange('faceThickness', 'faceThickness');
+      bindRange('faceBorder', 'faceBorder');
+
+      // Colour changes: AMS / multi-material (automatic) vs manual swaps (pauses listed in the guide)
+      function syncColorModeUI() {
+        document.querySelectorAll('.color-mode-btn').forEach(b => {
+          const active = b.dataset.colorMode === state.colorChangeMode;
+          b.setAttribute('aria-pressed', String(active));
+          b.className = active
+            ? 'color-mode-btn py-1 px-1.5 rounded text-[10px] font-medium transition bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+            : 'color-mode-btn py-1 px-1.5 rounded text-[10px] font-medium transition text-slate-400 hover:text-slate-200 border border-transparent';
+        });
+      }
+      document.querySelectorAll('.color-mode-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.colorChangeMode = btn.dataset.colorMode;
+          syncColorModeUI();
+          updateReadoutsAndVisuals(); // guide only; geometry unchanged
+        });
+      });
+
+      // X-Ray & Wireframe Inspection Buttons
+      const xrayBtn = document.getElementById('toggleXrayBtn');
+      const wireBtn = document.getElementById('toggleWireframeBtn');
+
+      function syncInspectUI() {
+        for (const [btn, on] of [[xrayBtn, state.xrayMode], [wireBtn, state.wireframeMode]]) {
+          btn.classList.toggle('border-purple-500', on);
+          btn.classList.toggle('bg-purple-500/15', on);
+          btn.classList.toggle('text-purple-200', on);
+          btn.setAttribute('aria-pressed', String(on));
+        }
+      }
+
+      xrayBtn.addEventListener('click', () => {
+        state.xrayMode = !state.xrayMode;
+        syncInspectUI();
+        updateReadoutsAndVisuals();
+      });
+
+      wireBtn.addEventListener('click', () => {
+        state.wireframeMode = !state.wireframeMode;
+        syncInspectUI();
+        updateReadoutsAndVisuals();
+      });
+
+      // Camera Preset Buttons
+      document.querySelectorAll('.cam-btn').forEach(btn => {
+        btn.addEventListener('click', () => setCameraPreset(btn.dataset.cam));
+      });
+
+      // Projection switch: Perspective vs Isometric (orthographic)
+      document.querySelectorAll('.proj-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          setProjection(btn.dataset.proj);
+          document.querySelectorAll('.proj-btn').forEach(b => {
+            const active = b.dataset.proj === projectionMode;
+            b.setAttribute('aria-pressed', String(active));
+            b.className = active
+              ? 'proj-btn px-2 py-1 rounded-lg text-[11px] font-medium transition bg-emerald-500/20 text-emerald-300'
+              : 'proj-btn px-2 py-1 rounded-lg text-[11px] font-medium transition text-slate-400 hover:text-slate-200 hover:bg-cad-card';
+          });
+        });
+      });
+
+      // Export Buttons
+      document.getElementById('export3mfBtn').addEventListener('click', async () => {
+        try {
+          await exportMultiColor3MF();
+        } catch (err) {
+          console.error('3MF export failed:', err);
+          showToast('3MF export failed — see console for details');
+        }
+      });
+
+      document.getElementById('exportStlBtn').addEventListener('click', () => {
+        if (!exportBaseGeometry) return;
+        const parts = [exportBaseGeometry];
+        if (exportFaceGeometry) parts.push(exportFaceGeometry);
+        if (exportHasText) parts.push(exportTextGeometry);
+        const blob = geometryToBinarySTL(parts);
+        triggerDownload(blob, `${sanitizeFilename(state.text)}_combined.stl`);
+        showToast('Exported Combined Binary .STL');
+      });
+
+      document.getElementById('exportFaceStlBtn').addEventListener('click', () => {
+        if (!exportFaceGeometry) return;
+        const blob = geometryToBinarySTL(exportFaceGeometry);
+        triggerDownload(blob, `${sanitizeFilename(state.text)}_face_layer.stl`);
+        showToast('Exported Face Layer .STL');
+      });
+
+      document.getElementById('exportBaseStlBtn').addEventListener('click', () => {
+        if (!exportBaseGeometry) return;
+        const blob = geometryToBinarySTL(exportBaseGeometry);
+        triggerDownload(blob, `${sanitizeFilename(state.text)}_base_plate.stl`);
+        showToast('Exported Base Plate .STL');
+      });
+
+      document.getElementById('exportTextStlBtn').addEventListener('click', () => {
+        if (!exportTextGeometry || !exportHasText) {
+          showToast('No text to export — label text is empty');
+          return;
+        }
+        const blob = geometryToBinarySTL(exportTextGeometry);
+        triggerDownload(blob, `${sanitizeFilename(state.text)}_letters.stl`);
+        showToast('Exported Letters .STL');
+      });
+
+      // Reset Defaults Button
+      document.getElementById('resetParamsBtn').addEventListener('click', async () => {
+        Object.assign(state, DEFAULT_STATE);
+        document.getElementById('labelText').value = state.text;
+        document.getElementById('fontSelect').value = '0';
+        document.getElementById('fontSize').value = state.fontSize;
+        document.getElementById('letterSpacing').value = state.letterSpacing;
+        document.getElementById('italicSlant').value = state.italicSlant;
+        document.getElementById('slantPlate').checked = state.slantPlate;
+        document.getElementById('textHeight').value = state.textHeight;
+        document.getElementById('padX').value = state.padX;
+        document.getElementById('padY').value = state.padY;
+        document.getElementById('cornerRadius').value = state.cornerRadius;
+        document.getElementById('baseThickness').value = state.baseThickness;
+        document.getElementById('enableRim').checked = state.enableRim;
+        document.getElementById('enableMagnets').checked = state.enableMagnets;
+        document.getElementById('magDiam').value = state.magDiam;
+        document.getElementById('magThickCyl').value = state.magThickCyl;
+        document.getElementById('magLen').value = state.magLen;
+        document.getElementById('magWid').value = state.magWid;
+        document.getElementById('magThickRect').value = state.magThickRect;
+        document.getElementById('magTol').value = state.magTol;
+        document.getElementById('magFloor').value = state.magFloor;
+        document.getElementById('autoMagCount').checked = state.autoMagCount;
+        document.getElementById('sliceZ').value = 100;
+        document.getElementById('customFontInput').value = '';
+        removeCustomFontOption();
+
+        syncTextModeUI();
+        syncShapeUI();
+        syncMountUI();
+        syncMagnetsUI();
+        syncAutoCountUI();
+        syncInspectUI();
+        applyBaseColor(state.baseColor);
+        applyTextColor(state.textColor);
+        applyFaceColor(state.faceColor);
+        textColorBeforeLink = null;
+        syncFaceUI();
+        syncColorModeUI();
+        await loadFontByIndex(0);
+        rebuildLabelGeometry();
+        showToast('Parameters reset to defaults');
+      });
+
+      // Mobile Sidebar Drawer Toggle
+      const sidebar = document.getElementById('sidebar');
+      const mobileToggle = document.getElementById('mobileSidebarToggle');
+      // Button label names the view you switch TO; sidebar starts open on mobile
+      const syncMobileToggle = () => {
+        const isHidden = sidebar.classList.contains('-translate-x-full');
+        mobileToggle.textContent = isHidden ? 'Parameters' : '3D Preview';
+        mobileToggle.setAttribute('aria-expanded', String(!isHidden));
+      };
+      mobileToggle.addEventListener('click', () => {
+        sidebar.classList.toggle('-translate-x-full');
+        syncMobileToggle();
+      });
+      syncMobileToggle();
+    }
+
+    // =========================================================================
+    // 9. RESIZE HANDLING & RENDER LOOP
+    // =========================================================================
+    function handleResize() {
+      const w = Math.max(1, container.clientWidth);
+      const h = Math.max(1, container.clientHeight);
+      perspCamera.aspect = w / h;
+      perspCamera.updateProjectionMatrix();
+      const halfH = orthoCamera.top;
+      orthoCamera.left = -halfH * (w / h);
+      orthoCamera.right = halfH * (w / h);
+      orthoCamera.updateProjectionMatrix();
+      renderer.setSize(w, h);
+    }
+
+    /**
+     * Switches between perspective and isometric (orthographic) projection, keeping the same view
+     * direction, target and apparent size, so the label doesn't jump.
+     */
+    function setProjection(mode) {
+      if (mode === projectionMode) return;
+      const tanHalf = Math.tan(THREE.MathUtils.degToRad(perspCamera.fov / 2));
+      const dir = new THREE.Vector3().subVectors(camera.position, controls.target).normalize();
+      if (mode === 'iso') {
+        // Visible half-height at the target = dist·tan(fov/2)
+        const dist = perspCamera.position.distanceTo(controls.target);
+        setOrthoHalfHeight(dist * tanHalf);
+        orthoCamera.position.copy(controls.target).addScaledVector(dir, dist);
+        camera = orthoCamera;
+      } else {
+        const halfH = orthoCamera.top / orthoCamera.zoom;
+        const dist = THREE.MathUtils.clamp(halfH / tanHalf, controls.minDistance, controls.maxDistance);
+        perspCamera.position.copy(controls.target).addScaledVector(dir, dist);
+        camera = perspCamera;
+      }
+      projectionMode = mode;
+      controls.object = camera;
+      camera.lookAt(controls.target);
+      controls.update();
+    }
+
+    // Distance that fits the whole label in view, accounting for narrow (portrait) viewports
+    function setCameraPreset(preset) {
+      const halfV = THREE.MathUtils.degToRad(perspCamera.fov / 2);
+      const halfH = Math.atan(Math.tan(halfV) * perspCamera.aspect);
+      const fitW = (computedStats.plateWidth / 2) / Math.tan(halfH);
+      const fitH = (computedStats.plateHeight / 2) / Math.tan(halfV);
+      const dist = Math.min(controls.maxDistance * 0.9, Math.max(40, fitW * 1.25, fitH * 1.25));
+      controls.target.set(0, 0, computedStats.totalThickness / 2);
+
+      if (preset === 'top') {
+        camera.position.set(0, -0.01, dist);
+      } else if (preset === 'front') {
+        // Level with the target so the view is a true elevation (no downward tilt)
+        camera.position.set(0, -dist, computedStats.totalThickness / 2);
+      } else if (preset === 'bottom') {
+        camera.position.set(0, -0.01, -dist);
+      } else if (projectionMode === 'iso') {
+        // True isometric direction: 45° around, arctan(1/√2) ≈ 35.26° down (front-right corner)
+        camera.position.set(dist / Math.sqrt(3), -dist / Math.sqrt(3), dist / Math.sqrt(3))
+          .add(controls.target);
+      } else {
+        camera.position.set(0, -dist * 0.72, dist * 0.7);
+      }
+      // Orthographic camera: frame the same area the perspective camera would see at `dist`
+      if (projectionMode === 'iso') setOrthoHalfHeight(dist * Math.tan(halfV));
+      camera.lookAt(controls.target);
+      controls.update();
+    }
+
+    window.addEventListener('resize', handleResize);
+    new ResizeObserver(handleResize).observe(container);
+
+    function animate() {
+      requestAnimationFrame(animate);
+      controls.update();
+      renderer.render(scene, camera);
+    }
+
+    // Bootstrap Application (module scripts run after the DOM is parsed; no need to wait
+    // for every stylesheet/web-font via the window 'load' event)
+    initUI();
+    animate();
+    await loadFontByIndex(0);
+    rebuildLabelGeometry();
+    setCameraPreset('3d'); // frame the freshly built label
+  </script>
+</body>
+</html>

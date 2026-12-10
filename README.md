@@ -1,0 +1,37 @@
+# MagLabel 3D — desktop app
+
+Electron wrapper for the MagLabel 3D label generator. Runs fully offline on Windows, macOS and Linux.
+
+## Layout
+
+| Path | What it is |
+|---|---|
+| `app/index.html` | **The app's page — edit this one.** Loads everything from `app/vendor` and `app/fonts`. |
+| `app/fonts/` | The 16 label fonts (TrueType), downloaded once by `npm run vendor`. |
+| `app/vendor/` | Generated: Three.js, Manifold (+ WASM), opentype.js, Clipper, JSZip, UI fonts, compiled Tailwind CSS. |
+| `main.js` | Electron main process: serves `app/` on a private `app://` scheme, Save dialog for exports. |
+| `build/icon.svg` → `build/icon.png` | App icon (`npm run icon` re-renders the PNG). |
+| `scripts/smoke-test.cjs` | Starts the app, checks the mesh, all fonts and both exports. |
+| `maglabel_3d_parametric_embedded_magnet_label_generator.html` | The original single-file web version (loads its libraries from CDNs). |
+
+Keep this project out of OneDrive/iCloud: `node_modules` is ~300 MB and platform-specific.
+Share it between machines through git instead; each machine runs its own `npm install`.
+
+## Commands
+
+```
+npm install          # once
+npm start            # run the app
+npm test             # smoke test
+npm run dist:win     # Windows installer + portable exe  -> dist/
+npm run dist:mac     # macOS .dmg (arm64 + x64), run on a Mac
+npm run dist:linux   # AppImage + .deb, run on Linux (or use CI)
+```
+
+## Builds for all three platforms
+
+`.github/workflows/build.yml` builds Windows, macOS and Linux on GitHub Actions — run it from the
+Actions tab, or push a `v*` tag to get a draft release with all installers attached.
+
+Builds are unsigned: Windows SmartScreen shows "unknown publisher" (More info → Run anyway) and
+macOS needs right-click → Open the first time (or `xattr -cr "/Applications/MagLabel 3D.app"`).

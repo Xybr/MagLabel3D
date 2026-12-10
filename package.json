@@ -1,0 +1,83 @@
+{
+  "name": "maglabel3d",
+  "productName": "MagLabel 3D",
+  "version": "1.0.0",
+  "description": "Parametric magnet label generator for 3D printing",
+  "main": "main.js",
+  "author": "MagLabel 3D",
+  "license": "UNLICENSED",
+  "private": true,
+  "scripts": {
+    "vendor": "node scripts/vendor.mjs",
+    "css": "tailwindcss -c tailwind.config.js -i src/tailwind.css -o app/vendor/tailwind.css --minify",
+    "prepare-app": "npm run vendor && npm run css",
+    "start": "npm run prepare-app && electron .",
+    "dist": "npm run prepare-app && electron-builder --publish never",
+    "dist:win": "npm run prepare-app && electron-builder --win --publish never",
+    "dist:mac": "npm run prepare-app && electron-builder --mac --publish never",
+    "dist:linux": "npm run prepare-app && electron-builder --linux --publish never",
+    "icon": "electron scripts/make-icon.cjs",
+    "test": "npm run prepare-app && electron scripts/smoke-test.cjs"
+  },
+  "devDependencies": {
+    "@fontsource/inter": "^5.0.0",
+    "@fontsource/jetbrains-mono": "^5.0.0",
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0",
+    "js-clipper": "1.0.1",
+    "jszip": "3.10.1",
+    "manifold-3d": "3.5.5",
+    "opentype.js": "1.3.4",
+    "tailwindcss": "^3.4.0",
+    "three": "0.164.1"
+  },
+  "build": {
+    "appId": "com.maglabel3d.app",
+    "productName": "MagLabel 3D",
+    "files": [
+      "main.js",
+      "app/**/*"
+    ],
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "icon": "build/icon.png",
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "MagLabel-3D-Setup-${version}.${ext}"
+    },
+    "portable": {
+      "artifactName": "MagLabel-3D-Portable-${version}.${ext}"
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "MagLabel-3D-${version}-${arch}.${ext}",
+      "category": "public.app-category.graphics-design"
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "artifactName": "MagLabel-3D-${version}-${arch}.${ext}",
+      "category": "Graphics",
+      "maintainer": "MagLabel 3D <maglabel3d@users.noreply.github.com>"
+    }
+  }
+}
