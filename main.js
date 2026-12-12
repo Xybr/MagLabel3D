@@ -8,6 +8,13 @@ const { pathToFileURL } = require('node:url');
 
 const APP_DIR = path.join(__dirname, 'app');
 
+// The 3D preview needs WebGL. Chromium refuses it on GPU drivers it has blocklisted (common
+// on Linux: VMs, older Mesa, some NVIDIA/Wayland setups), which left the preview empty.
+// Try the GPU anyway, and fall back to SwiftShader software rendering if it still fails.
+// ("unsafe" refers to running untrusted web pages on it; this app only shows its own files.)
+app.commandLine.appendSwitch('ignore-gpu-blocklist');
+app.commandLine.appendSwitch('enable-unsafe-swiftshader');
+
 protocol.registerSchemesAsPrivileged([
   { scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true } },
 ]);

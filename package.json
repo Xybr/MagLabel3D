@@ -17,7 +17,8 @@
     "dist:mac": "npm run prepare-app && electron-builder --mac --publish never",
     "dist:linux": "npm run prepare-app && electron-builder --linux --publish never",
     "icon": "electron scripts/make-icon.cjs",
-    "test": "npm run prepare-app && electron scripts/smoke-test.cjs"
+    "test": "npm run prepare-app && electron scripts/smoke-test.cjs",
+    "test:nogl": "npm run prepare-app && node -e \"process.env.MAGLABEL_NO_WEBGL='1';require('child_process').execFileSync(require('electron'),['scripts/smoke-test.cjs'],{stdio:'inherit',env:process.env})\""
   },
   "devDependencies": {
     "@fontsource/inter": "^5.0.0",

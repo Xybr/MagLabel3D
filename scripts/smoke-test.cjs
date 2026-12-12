@@ -11,12 +11,31 @@ const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'maglabel-smoke-'));
 const problems = [];
 const downloads = [];
 
+// `npm run test:nogl` simulates a machine without WebGL (blocklisted GPU): the app must still
+// build, list fonts and export, and show the "3D preview unavailable" note.
+const noGL = process.env.MAGLABEL_NO_WEBGL === '1';
+// Makes every WebGL request fail, as on a machine whose GPU driver is blocklisted
+const NO_WEBGL_SCRIPT = `(() => {
+  const orig = HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.getContext = function (type, ...rest) {
+    return /webgl/i.test(type) ? null : orig.call(this, type, ...rest);
+  };
+})();`;
+
 require('../main.js');
 
-app.on('browser-window-created', (_e, win) => {
+app.on('browser-window-created', async (_e, win) => {
   const wc = win.webContents;
+  let skipFirstLoad = false;
+  if (noGL) {
+    skipFirstLoad = true;
+    wc.debugger.attach('1.3');
+    await wc.debugger.sendCommand('Page.enable');
+    await wc.debugger.sendCommand('Page.addScriptToEvaluateOnNewDocument', { source: NO_WEBGL_SCRIPT });
+  }
   wc.on('console-message', (event) => {
     const { level, message } = event;
+    if (noGL && /3D preview unavailable|WebGL/.test(message)) return; // expected in this mode
     if (level === 'error' || level === 3) problems.push('console: ' + message);
   });
   wc.on('did-fail-load', (_ev, code, desc, url) => problems.push(`load failed ${code} ${desc} ${url}`));
@@ -27,7 +46,10 @@ app.on('browser-window-created', (_e, win) => {
     item.once('done', (_e2, state) => downloads.push({ name: item.getFilename(), state, dest }));
   });
 
-  wc.once('did-finish-load', async () => {
+  wc.on('did-finish-load', async () => {
+    // In no-WebGL mode the first load may have started before the override was installed:
+    // reload once so it is in place from the start.
+    if (skipFirstLoad) { skipFirstLoad = false; wc.reloadIgnoringCache(); return; }
     const js = (code) => wc.executeJavaScript(code, true);
     try {
       // Wait for the first build to finish
@@ -38,6 +60,9 @@ app.on('browser-window-created', (_e, win) => {
         await new Promise((r) => setTimeout(r, 200));
       }
       if (status !== 'Watertight Manifold') problems.push('status: ' + JSON.stringify(status));
+
+      const glNote = await js(`document.getElementById('viewportContainer').textContent.includes('3D preview unavailable')`);
+      if (noGL !== glNote) problems.push(noGL ? 'no-WebGL note not shown' : 'no-WebGL note shown although WebGL works');
 
       // Every bundled label font must load from the app folder
       const fontCount = await js(`document.getElementById('fontSelect').options.length`);

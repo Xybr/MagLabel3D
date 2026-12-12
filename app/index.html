@@ -643,7 +643,7 @@
   <!-- RIGHT 3D CAD VIEWPORT -->
   <main class="relative flex-1 h-full bg-[#090c11] overflow-hidden">
     <!-- Three.js Canvas Container -->
-    <div id="viewportContainer" class="w-full h-full"></div>
+    <div id="viewportContainer" class="relative w-full h-full"></div>
 
     <!-- Top Floating HUD: Camera Presets & Geometry Stats -->
     <div class="absolute top-3.5 left-3.5 right-3.5 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
@@ -835,14 +835,34 @@
       orthoCamera.updateProjectionMatrix();
     }
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    renderer.setSize(container.clientWidth, container.clientHeight);
-    renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    renderer.localClippingEnabled = true;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.08;
+    // If WebGL can't start (e.g. a blocklisted GPU driver on Linux), keep the rest of the app
+    // working (text, fonts, settings, exports) with a stand-in renderer and explain why the
+    // preview is empty, instead of letting the error stop the whole page.
+    let renderer;
+    try {
+      renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setSize(container.clientWidth, container.clientHeight);
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      renderer.localClippingEnabled = true;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.08;
+    } catch (err) {
+      console.error('3D preview unavailable:', err);
+      renderer = {
+        domElement: document.createElement('canvas'),
+        shadowMap: {},
+        setPixelRatio() {}, setSize() {}, render() {},
+      };
+      const note = document.createElement('div');
+      note.className = 'absolute inset-0 flex items-center justify-center p-8 pointer-events-none';
+      note.innerHTML = '<div class="max-w-md text-center rounded-xl border border-amber-500/40 bg-amber-500/10 px-5 py-4 text-sm text-amber-100">' +
+        '<div class="font-semibold mb-1">3D preview unavailable</div>' +
+        'This computer’s graphics driver doesn’t support WebGL, so the model can’t be shown. ' +
+        'Everything else still works: you can set up the label and export .3MF / .STL files.</div>';
+      container.appendChild(note);
+    }
     container.appendChild(renderer.domElement);
 
     const controls = new OrbitControls(camera, renderer.domElement);
