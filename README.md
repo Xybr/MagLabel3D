@@ -14,12 +14,19 @@ inside, so its downloads are much smaller. Download it for Windows, macOS or Lin
 
 MagLabel 3D is co-authored by Mitch 3D.
 
+## License
+
+MagLabel 3D is released under the [MIT License](LICENSE).
+
+The bundled label fonts keep their own licences: 15 are under the SIL Open Font License 1.1
+and Ubuntu is under the Ubuntu Font Licence 1.0. See [`app/fonts/`](app/fonts/README.md).
+
 ## Layout
 
 | Path | What it is |
 |---|---|
 | `app/index.html` | **The app's page — edit this one.** Loads everything from `app/vendor` and `app/fonts`. |
-| `app/fonts/` | The 16 label fonts (TrueType), downloaded once by `npm run vendor`. |
+| `app/fonts/` | The 16 label fonts (TrueType), downloaded once by `npm run vendor`, with their licences. |
 | `app/vendor/` | Generated: Three.js, Manifold (+ WASM), opentype.js, Clipper, JSZip, UI fonts, compiled Tailwind CSS. |
 | `main.js` | Electron main process: serves `app/` on a private `app://` scheme, Save dialog for exports. |
 | `build/icon.svg` → `build/icon.png` | App icon (`npm run icon` re-renders the PNG). |

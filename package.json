@@ -5,7 +5,7 @@
   "description": "Parametric magnet label generator for 3D printing",
   "main": "main.js",
   "author": "MagLabel 3D",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "private": true,
   "scripts": {
     "vendor": "node scripts/vendor.mjs",
