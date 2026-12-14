@@ -21,6 +21,11 @@ MagLabel 3D is released under the [MIT License](LICENSE).
 The bundled label fonts keep their own licences: 15 are under the SIL Open Font License 1.1
 and Ubuntu is under the Ubuntu Font Licence 1.0. See [`app/fonts/`](app/fonts/README.md).
 
+The libraries the app bundles (three.js, Manifold, opentype.js, Clipper, JSZip, Tailwind and the
+interface fonts) keep their own licences too. `npm run vendor` collects them from the installed
+packages into `app/vendor/THIRD-PARTY-LICENSES.txt`, and the app shows everything under
+**Help → Licences**. electron-builder adds Electron's and Chromium's licences next to the app.
+
 ## Layout
 
 | Path | What it is |
@@ -31,6 +36,8 @@ and Ubuntu is under the Ubuntu Font Licence 1.0. See [`app/fonts/`](app/fonts/RE
 | `main.js` | Electron main process: serves `app/` on a private `app://` scheme, Save dialog for exports. |
 | `build/icon.svg` → `build/icon.png` | App icon (`npm run icon` re-renders the PNG). |
 | `scripts/smoke-test.cjs` | Starts the app, checks the mesh, all fonts and both exports. |
+| `app/licenses.html` | The Help → Licences page. |
+| `scripts/licenses/` | Licence texts a bundled package doesn't ship itself (Boost, for Clipper). |
 | `maglabel_3d_parametric_embedded_magnet_label_generator.html` | The original single-file web version (loads its libraries from CDNs). |
 
 Keep this project out of OneDrive/iCloud: `node_modules` is ~300 MB and platform-specific.

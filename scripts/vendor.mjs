@@ -31,6 +31,40 @@ const libs = [
 ];
 for (const [from, to] of libs) await copy(from, to);
 
+// --- Licences of everything above, for the app's Help > Licences window ------
+// Built from the installed packages' own licence files, so it always matches what ships.
+// (Electron's and Chromium's licences are added next to the app by electron-builder.)
+const thirdParty = [
+  // [package, licence file in the package (null: see note), note]
+  ['three', 'LICENSE'],
+  ['manifold-3d', 'LICENSE'],
+  ['opentype.js', 'LICENSE'],
+  ['tiny-inflate', 'LICENSE', 'Bundled inside opentype.min.js.'],
+  ['string.prototype.codepointat', 'LICENSE-MIT.txt', 'Bundled inside opentype.min.js.'],
+  ['js-clipper', null, 'Boost Software License 1.0. Copyright Angus Johnson 2010-2014; JavaScript translation by Timo. The notice is also kept at the top of clipper.js.'],
+  ['jszip', 'LICENSE.markdown', 'Dual licensed MIT or GPLv3; used here under the MIT License.'],
+  ['pako', 'LICENSE', 'Bundled inside jszip.min.js.'],
+  ['tailwindcss', 'LICENSE', 'Its generated stylesheet is bundled as tailwind.css.'],
+  ['@fontsource/inter', 'LICENSE', 'Interface font.'],
+  ['@fontsource/jetbrains-mono', 'LICENSE', 'Interface font.'],
+];
+const bsl = await readFile(join(root, 'scripts', 'licenses', 'BSL-1.0.txt'), 'utf8');
+let tp = 'Third-party software in MagLabel 3D\n===================================\n\n' +
+  'The libraries and fonts below are bundled with the app, each under its own licence.\n' +
+  'The label fonts\' licences are in fonts/OFL.txt and fonts/UFL.txt; Electron\'s and\n' +
+  'Chromium\'s are in LICENSE.electron.txt and LICENSES.chromium.html next to the app.\n';
+for (const [pkg, file, note] of thirdParty) {
+  const meta = JSON.parse(await readFile(join(nm, pkg, 'package.json'), 'utf8'));
+  const text = file ? await readFile(join(nm, pkg, file), 'utf8') : bsl;
+  const lic = meta.license.startsWith('(') ? meta.license : `(${meta.license})`;
+  tp += `\n${'-'.repeat(78)}\n${pkg} ${meta.version} ${lic}\n`;
+  if (meta.homepage) tp += `${meta.homepage}\n`;
+  if (note) tp += `${note}\n`;
+  tp += `\n${text.replace(/\r\n/g, '\n').trim()}\n`;
+}
+await writeFile(join(vendor, 'THIRD-PARTY-LICENSES.txt'), tp);
+await copyFile(join(root, 'LICENSE'), join(vendor, 'LICENSE.txt'));
+
 // --- UI fonts (Inter 400-700, JetBrains Mono 400-600), latin + latin-ext ----
 let uiCss = '';
 const uiFonts = [

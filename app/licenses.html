@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self'" />
+  <title>MagLabel 3D licences</title>
+  <link href="vendor/ui-fonts.css" rel="stylesheet" />
+  <style>
+    html, body { margin: 0; background: #0b0e14; color: #e2e8f0; font-family: Inter, system-ui, sans-serif; }
+    main { max-width: 860px; margin: 0 auto; padding: 24px 28px 48px; }
+    h1 { font-size: 18px; margin: 0 0 4px; }
+    p { color: #94a3b8; font-size: 13px; margin: 0 0 20px; }
+    h2 { font-size: 14px; color: #34d399; margin: 28px 0 8px; }
+    pre { white-space: pre-wrap; font: 12px/1.5 'JetBrains Mono', ui-monospace, monospace; background: #0f141d;
+          border: 1px solid #232e42; border-radius: 10px; padding: 14px 16px; margin: 0; color: #cbd5e1; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Licences</h1>
+    <p>MagLabel 3D is released under the MIT License. The fonts and libraries it bundles keep their own licences.</p>
+    <section data-src="vendor/LICENSE.txt" data-title="MagLabel 3D (MIT License)"></section>
+    <section data-src="fonts/OFL.txt" data-title="Label fonts (SIL Open Font License 1.1)"></section>
+    <section data-src="fonts/UFL.txt" data-title="Label font Ubuntu (Ubuntu Font Licence 1.0)"></section>
+    <section data-src="vendor/THIRD-PARTY-LICENSES.txt" data-title="Third-party libraries"></section>
+  </main>
+  <script>
+    for (const s of document.querySelectorAll('section[data-src]')) {
+      const h = document.createElement('h2');
+      h.textContent = s.dataset.title;
+      const pre = document.createElement('pre');
+      pre.textContent = 'Loading…';
+      s.append(h, pre);
+      fetch(s.dataset.src)
+        .then((r) => (r.ok ? r.text() : Promise.reject(new Error(r.status))))
+        .then((t) => { pre.textContent = t; })
+        .catch(() => { pre.textContent = `Missing: ${s.dataset.src} (run "npm run vendor").`; });
+    }
+  </script>
+</body>
+</html>

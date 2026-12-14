@@ -66,8 +66,32 @@ function createWindow() {
   win.loadURL('app://maglabel/index.html');
 }
 
+// The licences page (Help > Licences): MagLabel 3D's MIT License, the bundled fonts'
+// licences and the third-party libraries'. One window, reused.
+let licensesWin = null;
+function showLicenses() {
+  if (licensesWin && !licensesWin.isDestroyed()) {
+    licensesWin.focus();
+    return;
+  }
+  licensesWin = new BrowserWindow({
+    width: 820,
+    height: 760,
+    backgroundColor: '#0b0e14',
+    title: 'MagLabel 3D licences',
+    autoHideMenuBar: true,
+    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
+  });
+  licensesWin.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:/i.test(url)) shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  licensesWin.webContents.on('will-navigate', (event) => event.preventDefault());
+  licensesWin.loadURL('app://maglabel/licenses.html');
+}
+
 // A minimal menu: keeps standard Edit shortcuts (copy/paste in text fields) and
-// zoom/devtools under View, and the usual app menu on macOS.
+// zoom/devtools under View, the usual app menu on macOS, and Help > Licences.
 function buildMenu() {
   const isMac = process.platform === 'darwin';
   const template = [
@@ -88,6 +112,7 @@ function buildMenu() {
       ],
     },
     { role: 'windowMenu' },
+    { role: 'help', submenu: [{ label: 'Licences', click: showLicenses }] },
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
