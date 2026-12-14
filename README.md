@@ -2,6 +2,13 @@
 
 Electron wrapper for the MagLabel 3D label generator. Runs fully offline on Windows, macOS and Linux.
 
+**Web app:** use it in your browser, no install needed, at
+[themitch22.github.io/mitch3d.github.io/maglabel3d](https://themitch22.github.io/mitch3d.github.io/maglabel3d).
+
+## Credits
+
+MagLabel 3D is co-authored by Mitch 3D.
+
 ## Layout
 
 | Path | What it is |
