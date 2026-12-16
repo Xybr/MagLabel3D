@@ -7,7 +7,7 @@ Electron wrapper for the MagLabel 3D label generator. Runs fully offline on Wind
 
 **Native app:** a Rust version with the same controls and exports and no browser engine
 inside, so its downloads are much smaller. Download it for Windows, macOS or Linux from
-[MagLabel 3D 0.1.0](https://github.com/Xybr/MagLabel3D-Rust/releases/tag/v0.1.0)
+[its latest release](https://github.com/Xybr/MagLabel3D-Rust/releases/latest)
 (source: [Xybr/MagLabel3D-Rust](https://github.com/Xybr/MagLabel3D-Rust)).
 
 ## Credits
